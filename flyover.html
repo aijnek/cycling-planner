@@ -24,10 +24,21 @@
   label { color: #4a5266; }
   #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: 6px; box-shadow: 0 1px 6px #0003; }
   #msg:empty { display: none; }
+  #landmarks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .landmark {
+    position: absolute; left: 0; top: 0; padding-bottom: 6px; white-space: nowrap;
+    color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 0 3px #141821, 0 0 3px #141821, 0 0 6px #141821cc;
+  }
+  .landmark::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #141821; }
+  .landmark.above { padding: 0; }
+  .landmark.above::after { display: none; }
+  .landmark.above::before { content: "▲ "; font-size: 11px; vertical-align: 1px; }
+  .landmark[hidden] { display: none; }
 </style>
 </head>
 <body>
 <div id="map"></div>
+<div id="landmarks"></div>
 <p id="msg"></p>
 <div id="panel">
   <div class="row" style="justify-content: space-between">
@@ -177,50 +188,233 @@ maplibregl.addProtocol("gsidem", async (params, abort) => {
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>';
 
 // ---- 地名 ----
-// 地理院の最適化ベクトルタイルの注記から、目印になる地名・施設名だけを、自転車の少し後ろから先のルートの近くに限って出す
-maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);
-// 注記分類コード (vt_code)。https://maps.gsi.go.jp/help/pdf/vector/optbv_featurecodes.pdf
+// 地理院の最適化ベクトルタイルの注記 (https://github.com/gsi-cyberjapan/optimal_bvmap) を使う。
+// 注記分類コード (vt_code) は https://maps.gsi.go.jp/help/pdf/vector/optbv_featurecodes.pdf
+const GSIVT_URL = "https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/optimal_bvmap-v1.pmtiles";
+const gsivt = new pmtiles.PMTiles(GSIVT_URL);
+const pmProtocol = new pmtiles.Protocol();
+pmProtocol.add(gsivt);
+maplibregl.addProtocol("pmtiles", pmProtocol.tile);
+
+// 近くの地名・施設名は地図に描く。自転車の少し後ろから先3kmのルートの700m以内に限る
 const LABEL_CODES = [
   210, 220, 800,           // 町字名、集落名
-  311, 312, 313, 810,      // 山
-  321, 820, 322, 323, 822, // 湖沼、川、沢・谷・滝
-  331, 830, 332, 831, 832, // 高原、峠・温泉など
-  412, 860, 422,           // 道の駅など、駅
-  521, 532, 534, 870,      // ダム、名所、公園
+  313, 322, 323, 822,      // 丘・塚、川、沢・谷・滝
+  831, 412, 860, 422,      // 温泉、道の駅など、駅
+  532, 534, 870,           // 名所、公園
   651, 661, 662, 681,      // 動植物園、神社、寺院、主要な建物
 ];
-// 山・湖・峠・ダムなど遠くからでも目印になるものは、ルートから離れていても出す。山間部は近くの注記が少ないため
-const LANDMARK_CODES = [311, 312, 313, 810, 321, 820, 332, 832, 521];
-const LABEL_BEHIND = 200, LABEL_AHEAD = 3000, LABEL_RADIUS = 700;             // m
-const LANDMARK_AHEAD = 5000, LANDMARK_RADIUS = 2000;                         // m
+const LABEL_BEHIND = 200, LABEL_AHEAD = 3000, LABEL_RADIUS = 700; // m
 // 地理院の標準地図と同じく、ズーム16以上ではズーム17用の注記と重ならないように選ぶ
-function labelFilter(near, far) {
+function labelFilter(area) {
   const base = (flag) => ["all",
     ["==", ["geometry-type"], "Point"], ["has", "vt_text"],
     ["in", ["get", "vt_code"], ["literal", LABEL_CODES]],
     ...(flag ? [["in", ["get", "vt_flag17"], ["literal", flag]]] : []),
-    ["any", ["within", near], ["all", ["in", ["get", "vt_code"], ["literal", LANDMARK_CODES]], ["within", far]]],
+    ["within", area],
   ];
   return ["step", ["zoom"], base(null), 16, base([0, 1]), 17, base([1, 2])];
 }
-// 距離dの少し後ろから先aheadまでのルートの周り (半径radiusの円を並べたもの)
-function labelArea(d, ahead, radius) {
+// 距離dの少し後ろから先LABEL_AHEADまでのルートの周り (半径LABEL_RADIUSの円を並べたもの)
+function labelArea(d) {
   const polys = [];
-  const step = radius / 3;
-  for (let x = Math.max(0, d - LABEL_BEHIND); x <= Math.min(total, d + ahead) + step; x += step) {
+  for (let x = Math.max(0, d - LABEL_BEHIND); x <= Math.min(total, d + LABEL_AHEAD) + 250; x += 250) {
     const p = at(x), ring = [];
-    for (let k = 0; k <= 12; k++) { const q = offset(p, k * 30, radius); ring.push([q[1], q[0]]); }
+    for (let k = 0; k <= 12; k++) { const q = offset(p, k * 30, LABEL_RADIUS); ring.push([q[1], q[0]]); }
     polys.push([ring]);
   }
   return { type: "MultiPolygon", coordinates: polys };
 }
-const labelFilterAt = (d) => labelFilter(labelArea(d, LABEL_AHEAD, LABEL_RADIUS), labelArea(d, LANDMARK_AHEAD, LANDMARK_RADIUS));
 let labelPos = -Infinity;
 function updateLabels(force = false) {
   if (!force && Math.abs(pos - labelPos) < 300) return;
   labelPos = pos;
-  map.setFilter("labels", labelFilterAt(pos));
+  map.setFilter("labels", labelFilter(labelArea(pos)));
 }
+
+// 山・湖・峠・ダムなど遠くからの目印は、画面の外 (見下ろしているときの画面より上) や山の陰にあっても
+// 位置が分かるよう、地図とは別に重ねて出す。カメラが見ている範囲のタイルしか読まれないので、ルート沿いのタイルを先に読む
+const LANDMARK_CODES = [311, 312, 321, 331, 332, 521]; // 山、湖沼、高原、峠・温泉・岩など、ダム
+const LANDMARK_RADIUS = 2500, LANDMARK_RANGE = 6000, LANDMARK_MAX = 6; // ルートからの距離、自転車からの距離 (m)、同時に出す数
+const LANDMARK_Z = 13;
+let landmarks = []; // {name, lat, lon, ele, el}
+
+// ベクトルタイル (Mapbox Vector Tile) から、名前のある点の注記だけを読む
+function readAnnoPoints(buf, z, x, y) {
+  const b = new Uint8Array(buf);
+  let i = 0;
+  const varint = () => { let v = 0, s = 0, c; do { c = b[i++]; v += (c & 0x7f) * 2 ** s; s += 7; } while (c & 0x80); return v; };
+  const skip = (wt) => { if (wt === 0) varint(); else if (wt === 1) i += 8; else if (wt === 2) i += varint(); else if (wt === 5) i += 4; };
+  const str = (end) => new TextDecoder().decode(b.subarray(i, end));
+  const out = [];
+  while (i < b.length) {
+    const tag = varint();
+    if (tag >> 3 !== 3 || (tag & 7) !== 2) { skip(tag & 7); continue; }
+    const layerEnd = varint() + i;
+    let name = "", extent = 4096;
+    const keys = [], values = [], feats = [];
+    while (i < layerEnd) {
+      const t = varint(), f = t >> 3;
+      if (f === 1) { const e = varint() + i; name = str(e); i = e; }
+      else if (f === 3) { const e = varint() + i; keys.push(str(e)); i = e; }
+      else if (f === 5) extent = varint();
+      else if (f === 2) { const len = varint(); feats.push([i, i + len]); i += len; }
+      else if (f === 4) {
+        const e = varint() + i;
+        let v = null;
+        while (i < e) {
+          const vt = varint(), vf = vt >> 3;
+          if (vf === 1) { const se = varint() + i; v = str(se); i = se; }
+          else if (vf === 4 || vf === 5) v = varint();
+          else if (vf === 6) { const n = varint(); v = n % 2 ? -(n + 1) / 2 : n / 2; }
+          else if (vf === 7) v = Boolean(varint());
+          else if (vf === 2) { v = new DataView(buf, b.byteOffset + i, 4).getFloat32(0, true); i += 4; }
+          else if (vf === 3) { v = new DataView(buf, b.byteOffset + i, 8).getFloat64(0, true); i += 8; }
+          else skip(vt & 7);
+        }
+        values.push(v);
+      } else skip(t & 7);
+    }
+    if (name !== "Anno") continue;
+    const end = i;
+    for (const [fs, fe] of feats) {
+      i = fs;
+      const props = {};
+      let type = 0, geom = null;
+      while (i < fe) {
+        const t = varint(), f = t >> 3;
+        if (f === 2 || f === 4) {
+          const e = varint() + i, arr = [];
+          while (i < e) arr.push(varint());
+          if (f === 2) for (let k = 0; k < arr.length; k += 2) props[keys[arr[k]]] = values[arr[k + 1]];
+          else geom = arr;
+        } else if (f === 3) type = varint();
+        else skip(t & 7);
+      }
+      if (type !== 1 || !geom || geom.length < 3) continue;
+      const zz = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
+      const px = (x + zz(geom[1]) / extent) / 2 ** z, py = (y + zz(geom[2]) / extent) / 2 ** z;
+      out.push({ props, lon: px * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * py))) / rad });
+    }
+    i = end;
+  }
+  return out;
+}
+
+// 地理院の標高タイル (dem_png) から標高を読む。画面の外の山は地図の地形が読まれていないため
+const demTiles = new Map();
+function demTile(z, x, y) {
+  const key = `${z}/${x}/${y}`;
+  if (!demTiles.has(key)) {
+    demTiles.set(key, (async () => {
+      const res = await fetch(`https://cyberjapandata.gsi.go.jp/xyz/dem_png/${key}.png`);
+      if (!res.ok) return null;
+      const img = await createImageBitmap(await res.blob());
+      const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(0, 0, img.width, img.height);
+    })().catch(() => null));
+  }
+  return demTiles.get(key);
+}
+async function demElevation(lat, lon) {
+  const z = 14, n = 2 ** z;
+  const fx = ((lon + 180) / 360) * n, fy = ((1 - Math.log(Math.tan(lat * rad) + 1 / Math.cos(lat * rad)) / Math.PI) / 2) * n;
+  const data = await demTile(z, Math.floor(fx), Math.floor(fy));
+  if (!data) return null;
+  const k = (Math.floor((fy % 1) * 256) * 256 + Math.floor((fx % 1) * 256)) * 4, px = data.data;
+  const v = px[k] * 65536 + px[k + 1] * 256 + px[k + 2];
+  return v === 8388608 ? null : (v > 8388608 ? v - 16777216 : v) * 0.01;
+}
+
+async function loadLandmarks() {
+  const n = 2 ** LANDMARK_Z, tiles = new Set();
+  const tileOf = (lat, lon) => [Math.floor(((lon + 180) / 360) * n), Math.floor(((1 - Math.log(Math.tan(lat * rad) + 1 / Math.cos(lat * rad)) / Math.PI) / 2) * n)].join("/");
+  for (let d = 0; d <= total + 500; d += 500) {
+    const p = at(d);
+    tiles.add(tileOf(p[0], p[1]));
+    for (let k = 0; k < 8; k++) { const q = offset(p, k * 45, LANDMARK_RADIUS); tiles.add(tileOf(q[0], q[1])); }
+  }
+  // ルートの各点 (100mごと) との最短距離
+  const samples = [];
+  for (let d = 0; d <= total; d += 100) samples.push(at(d));
+  const nearRoute = (lat, lon) => Math.min(...samples.map((q) => distM([lat, lon], q)));
+  const found = new Map();
+  const list = [...tiles];
+  for (let k = 0; k < list.length; k += 6) {
+    await Promise.all(list.slice(k, k + 6).map(async (t) => {
+      const [x, y] = t.split("/").map(Number);
+      try {
+        const r = await gsivt.getZxy(LANDMARK_Z, x, y);
+        if (!r?.data) return;
+        for (const f of readAnnoPoints(r.data, LANDMARK_Z, x, y)) {
+          const name = f.props.vt_text;
+          if (!name || !LANDMARK_CODES.includes(f.props.vt_code)) continue;
+          const dist = nearRoute(f.lat, f.lon);
+          if (dist > LANDMARK_RADIUS) continue;
+          if (!found.has(name) || found.get(name).dist > dist) found.set(name, { name, lat: f.lat, lon: f.lon, dist });
+        }
+      } catch {}
+    }));
+  }
+  const items = [...found.values()];
+  await Promise.all(items.map(async (m) => { m.ele = (await demElevation(m.lat, m.lon)) ?? 0; }));
+  for (const m of items) {
+    m.el = document.createElement("div");
+    m.el.className = "landmark";
+    m.el.textContent = m.name;
+    $("landmarks").append(m.el);
+  }
+  landmarks = items;
+  render(true);
+}
+
+// カメラ (lat, lon, alt) から注視点を見たときの、点 (lat, lon, alt) の画面上の位置。カメラの後ろならnull
+let camera = null;
+function projectPoint(lat, lon, alt) {
+  if (!camera) return null;
+  const { c, f, r, u, focal, w, h } = camera;
+  const v = [(lon - c[1]) * rad * Math.cos(c[0] * rad) * R, (lat - c[0]) * rad * R, alt - c[2]];
+  const depth = v[0] * f[0] + v[1] * f[1] + v[2] * f[2];
+  if (depth < 50) return null;
+  return { x: w / 2 + ((v[0] * r[0] + v[1] * r[1] + v[2] * r[2]) / depth) * focal, y: h / 2 - ((v[0] * u[0] + v[1] * u[1] + v[2] * u[2]) / depth) * focal, depth };
+}
+function setCamera(cam, target) {
+  const c = cam;
+  const t = [(target[1] - c[1]) * rad * Math.cos(c[0] * rad) * R, (target[0] - c[0]) * rad * R, target[2] - c[2]];
+  const len = Math.hypot(...t), f = t.map((v) => v / len);
+  let r = [f[1], -f[0], 0]; // f × 上
+  const rl = Math.hypot(...r); r = r.map((v) => v / rl);
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const { clientWidth: w, clientHeight: h } = map.getContainer();
+  camera = { c, f, r, u, w, h, focal: (h / 2) / Math.tan((map.getVerticalFieldOfView() / 2) * rad) };
+}
+
+function drawLandmarks(rider, exag) {
+  const top = 14, shown = [];
+  for (const m of landmarks) {
+    const d = distM(rider, [m.lat, m.lon]);
+    const p = d <= LANDMARK_RANGE ? projectPoint(m.lat, m.lon, m.ele * exag) : null;
+    if (!p || p.x < 30 || p.x > camera.w - 70 || p.y > camera.h) { m.el.hidden = true; continue; }
+    shown.push({ m, p, d });
+  }
+  // 近いものから置き、先に置いた名前と重なるものは出さない
+  shown.sort((a, b) => a.d - b.d);
+  const boxes = [];
+  for (const { m, p } of shown) {
+    // 画面より上にあるものは上端に寄せ、矢印で上の方向にあることを示す
+    const above = p.y < top + 20;
+    m.el.classList.toggle("above", above);
+    m.el.hidden = false;
+    const w = m.el.offsetWidth, h = m.el.offsetHeight;
+    const x = p.x - w / 2, y = above ? top : p.y - h;
+    const hit = boxes.some((b) => x < b.x + b.w + 8 && b.x < x + w + 8 && y < b.y + b.h && b.y < y + h);
+    if (hit || boxes.length >= LANDMARK_MAX) { m.el.hidden = true; continue; }
+    boxes.push({ x, y, w, h });
+    m.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  }
+}
+
 const start = at(0);
 const map = new maplibregl.Map({
   container: "map",
@@ -253,14 +447,14 @@ const map = new maplibregl.Map({
       { id: "route", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ff5a1f", "line-width": 4 } },
       { id: "rider", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": "#4c3fe0", "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } },
       {
-        id: "labels", type: "symbol", source: "gsivt", "source-layer": "Anno", filter: labelFilterAt(0),
+        id: "labels", type: "symbol", source: "gsivt", "source-layer": "Anno", filter: labelFilter(labelArea(0)),
         layout: {
           "text-field": ["get", "vt_text"],
           "text-font": ["NotoSansJP-Regular"],
-          // 地名・山・川など広い範囲の名前は大きく、施設は小さく
-          "text-size": ["match", ["get", "vt_code"], [210, 220, 800, 311, 312, 810, 321, 820], 15, 13],
-          // 地名・山・湖・峠・駅・ダムを優先し、重なったら施設名を省く
-          "symbol-sort-key": ["match", ["get", "vt_code"], [220, 311, 312, 810, 321, 820], 1, [210, 800, 332, 832, 422, 521, 412, 860], 2, [322, 323, 822, 331, 830, 831, 532], 3, 4],
+          // 地名は大きく、施設は小さく
+          "text-size": ["match", ["get", "vt_code"], [210, 220, 800], 15, 13],
+          // 地名・駅・道の駅を優先し、重なったら施設名を省く
+          "symbol-sort-key": ["match", ["get", "vt_code"], [220, 210, 800], 1, [422, 412, 860], 2, [322, 323, 822, 313, 831, 532], 3, 4],
           "text-padding": 8,
           "text-max-width": 8,
         },
@@ -336,9 +530,10 @@ function render(snap = false, dt = 0) {
     { lng: camLL[1], lat: camLL[0] }, base + camLift,
     { lng: p[1], lat: p[0] }, riderAlt,
   );
-  // 自転車を、下の操作パネルを除いた範囲の中央より少し下に置く
-  const h = map.getContainer().clientHeight, panel = $("panel").offsetHeight + 12;
-  map.jumpTo({ ...opts, padding: { top: (h - panel) * 0.25, bottom: panel, left: 0, right: 0 } });
+  // 自転車は画面の中央に来る。下の操作パネルより上なので隠れない
+  map.jumpTo(opts);
+  setCamera([camLL[0], camLL[1], base + camLift], [p[0], p[1], riderAlt]);
+  drawLandmarks(p, exag);
   updateLabels(snap);
   $("seek").value = Math.round((pos / total) * 1000);
   $("profile-cursor").setAttribute("x1", (pos / total) * 600);
@@ -381,6 +576,7 @@ document.addEventListener("keydown", (e) => {
 
 map.on("load", () => {
   render(true);
+  loadLandmarks();
   $("msg").textContent = loadError || "地形を読み込んでいます";
   map.once("idle", () => { $("msg").textContent = loadError; });
 });
