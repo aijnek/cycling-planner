@@ -95,9 +95,8 @@
       <ul id="nogos"></ul>
       <p class="hint" id="wphint">地図をダブルクリックするか場所を検索して、スタート・経由地・ゴール・通行禁止（×印）を置きます。マーカーやルートの線はドラッグで動かせます。ルートの線をドラッグすると、つかんだ場所も通行禁止になります。</p>
     </section>
-    <section>
+    <section id="prefs" hidden>
       <h2>ルートの条件</h2>
-      <label><input type="checkbox" id="unpaved"> 未舗装路を優先</label>
       <p class="hint" id="prefnote"></p>
     </section>
     <section>
@@ -184,7 +183,7 @@ let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
 let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m)}
 // 交通量とトンネル回避は画面に出さず、AIへの依頼でだけ変えられる
-const DEFAULT_PREFS = { traffic: "very_low", avoid_tunnels: true, prefer_unpaved: false };
+const DEFAULT_PREFS = { traffic: "very_low", avoid_tunnels: true };
 const prefs = { ...DEFAULT_PREFS };
 
 // ---- 元に戻す ----
@@ -334,11 +333,11 @@ function drawSide() {
   }));
   $("undo").disabled = !undoStack.length;
 
-  $("unpaved").checked = prefs.prefer_unpaved;
   const changed = [];
   if (prefs.traffic !== DEFAULT_PREFS.traffic) changed.push(prefs.traffic === "low" ? "交通量は少なめ" : "交通量は気にしない");
   if (!prefs.avoid_tunnels) changed.push("トンネルを避けない");
-  $("prefnote").textContent = changed.length ? `AIへの依頼で変更中: ${changed.join("、")}` : "";
+  $("prefs").hidden = !changed.length;
+  $("prefnote").textContent = `AIへの依頼で変更中: ${changed.join("、")}`;
 
   const s = route?.stats;
   $("s-dist").textContent = s ? `${s.distance_km} km` : "-";
@@ -606,8 +605,6 @@ function openMenu(latlng, name) {
 }
 
 map.on("dblclick", (e) => openMenu(e.latlng));
-
-$("unpaved").onchange = (e) => { checkpoint(); prefs.prefer_unpaved = e.target.checked; reroute(); };
 
 $("clear").onclick = () => {
   checkpoint();
