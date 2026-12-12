@@ -72,7 +72,11 @@
 <body>
 <aside>
   <div id="top">
-    <section><h1>Cycling Route Planner</h1></section>
+    <section class="row" style="justify-content: space-between">
+      <h1>Cycling Route Planner</h1>
+      <button id="import">GPXを取り込む</button>
+      <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
+    </section>
     <section>
       <div class="head">
         <h2>地点</h2>
@@ -109,8 +113,6 @@
       <p class="hint" id="trackhint" hidden>取り込んだルートは、動かした場所の前後だけを計算し直します。取り込んだままの区間の道路の情報は分からないため、トンネル・未舗装・幹線道路は表示しません。</p>
       <p id="status" role="status"></p>
       <div class="row" style="gap: 6px">
-        <button id="import">GPXを取り込む</button>
-        <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
         <button id="gpx" disabled>GPXを保存</button>
         <button id="clear">クリア</button>
       </div>
