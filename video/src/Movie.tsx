@@ -169,7 +169,7 @@ const Save: React.FC = () => {
   const F = useCurrentFrame(), f = 836 + F - 3150; const at = 876;
   const p = prog(f, at + 4, at + 40, inout), c = prog(f, at - 6, at + 26), land = prog(f, at + 36, at + 46);
   return <>
-    <Headline from={3168} to={3288}><Em>GPX</Em>を保存して、サイコンで走る</Headline>
+    <Headline from={3168} to={3288}><Em>GPX</Em>を保存してサイコンで走る</Headline>
     <AppWindow name="s4" meta={B} f={f} keys={K4} overlay={(px) => {
       const [x0, y0] = px([199, 650]);
       const x = x0 + (1270 - x0) * p, y = y0 + (430 - y0) * p - Math.sin(p * Math.PI) * 170;
