@@ -117,7 +117,7 @@
         <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><path id="profile-path" fill="#4c3fe033" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
         <span id="profile-tip"></span>
       </div>
-      <p class="hint" id="trackhint" hidden>取り込んだルートは、動かした場所の前後だけを計算し直します。取り込んだままの区間の道路の情報は分からないため、トンネル・未舗装・幹線道路は表示しません。</p>
+      <p class="hint" id="trackhint" hidden>取り込んだルートは、動かした場所の前後だけを計算し直します。<span id="unknownnote"></span></p>
       <p id="status" role="status"></p>
       <div class="row" style="gap: 6px">
         <button id="base" disabled title="いまのルートを、GPXとして取り込んだのと同じ状態にします。以後の変更は、動かした場所の前後だけを計算し直します">ベースとして保存</button>
@@ -346,11 +346,12 @@ function drawSide() {
   const s = route?.stats;
   $("s-dist").textContent = s ? `${s.distance_km} km` : "-";
   $("s-asc").textContent = s && s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-";
-  const roads = s && !s.imported_km; // 取り込んだままの区間があると、道路の種類は全体を集計できない
   $("trackhint").hidden = !s?.imported_km;
-  $("s-tun").textContent = roads ? (s.tunnels.length ? `${s.tunnels.length}か所 ${fmt(s.tunnel_m)} m` : "なし") : "-";
-  $("s-unp").textContent = roads ? `${s.unpaved_km} km` : "-";
-  $("s-busy").textContent = roads ? `${s.busy_road_km} km` : "-";
+  // 取り込んだままの区間のうち、地図の道路に照合できなかった分
+  $("unknownnote").textContent = s?.unknown_km ? `道路の情報が分からない区間が ${s.unknown_km} km あり、トンネル・未舗装・幹線道路には含まれていません。` : "";
+  $("s-tun").textContent = s ? (s.tunnels.length ? `${s.tunnels.length}か所 ${fmt(s.tunnel_m)} m` : "なし") : "-";
+  $("s-unp").textContent = s ? `${s.unpaved_km} km` : "-";
+  $("s-busy").textContent = s ? `${s.busy_road_km} km` : "-";
   $("gpx").disabled = !route;
   // AIは送った時点の軌跡をもとにルートを返すので、応答を待つ間は軌跡を差し替えない
   $("base").disabled = !route || routePending || busy;
