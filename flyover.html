@@ -11,7 +11,7 @@
   #map { position: absolute; inset: 0; }
   #panel {
     position: absolute; left: 12px; right: 12px; bottom: 12px; max-width: 720px; margin: 0 auto;
-    background: #fffffff0; border-radius: 10px; box-shadow: 0 2px 12px #0003; padding: 10px 12px;
+    background: #fff; border-radius: 10px; box-shadow: 0 2px 12px #0003; padding: 10px 12px;
     display: grid; gap: 6px;
   }
   #title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -189,32 +189,37 @@ const LABEL_CODES = [
   521, 532, 534, 870,      // ダム、名所、公園
   651, 661, 662, 681,      // 動植物園、神社、寺院、主要な建物
 ];
-const LABEL_BEHIND = 200, LABEL_AHEAD = 3000, LABEL_RADIUS = 700; // m
+// 山・湖・峠・ダムなど遠くからでも目印になるものは、ルートから離れていても出す。山間部は近くの注記が少ないため
+const LANDMARK_CODES = [311, 312, 313, 810, 321, 820, 332, 832, 521];
+const LABEL_BEHIND = 200, LABEL_AHEAD = 3000, LABEL_RADIUS = 700;             // m
+const LANDMARK_AHEAD = 5000, LANDMARK_RADIUS = 2000;                         // m
 // 地理院の標準地図と同じく、ズーム16以上ではズーム17用の注記と重ならないように選ぶ
-function labelFilter(area) {
+function labelFilter(near, far) {
   const base = (flag) => ["all",
     ["==", ["geometry-type"], "Point"], ["has", "vt_text"],
     ["in", ["get", "vt_code"], ["literal", LABEL_CODES]],
     ...(flag ? [["in", ["get", "vt_flag17"], ["literal", flag]]] : []),
-    ["within", area],
+    ["any", ["within", near], ["all", ["in", ["get", "vt_code"], ["literal", LANDMARK_CODES]], ["within", far]]],
   ];
   return ["step", ["zoom"], base(null), 16, base([0, 1]), 17, base([1, 2])];
 }
-// 距離dの少し後ろから先LABEL_AHEADまでのルートの周り (半径LABEL_RADIUSの円を並べたもの)
-function labelArea(d) {
+// 距離dの少し後ろから先aheadまでのルートの周り (半径radiusの円を並べたもの)
+function labelArea(d, ahead, radius) {
   const polys = [];
-  for (let x = Math.max(0, d - LABEL_BEHIND); x <= Math.min(total, d + LABEL_AHEAD); x += 250) {
+  const step = radius / 3;
+  for (let x = Math.max(0, d - LABEL_BEHIND); x <= Math.min(total, d + ahead) + step; x += step) {
     const p = at(x), ring = [];
-    for (let k = 0; k <= 12; k++) { const q = offset(p, k * 30, LABEL_RADIUS); ring.push([q[1], q[0]]); }
+    for (let k = 0; k <= 12; k++) { const q = offset(p, k * 30, radius); ring.push([q[1], q[0]]); }
     polys.push([ring]);
   }
   return { type: "MultiPolygon", coordinates: polys };
 }
+const labelFilterAt = (d) => labelFilter(labelArea(d, LABEL_AHEAD, LABEL_RADIUS), labelArea(d, LANDMARK_AHEAD, LANDMARK_RADIUS));
 let labelPos = -Infinity;
 function updateLabels(force = false) {
   if (!force && Math.abs(pos - labelPos) < 300) return;
   labelPos = pos;
-  map.setFilter("labels", labelFilter(labelArea(pos)));
+  map.setFilter("labels", labelFilterAt(pos));
 }
 const start = at(0);
 const map = new maplibregl.Map({
@@ -248,7 +253,7 @@ const map = new maplibregl.Map({
       { id: "route", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ff5a1f", "line-width": 4 } },
       { id: "rider", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": "#4c3fe0", "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } },
       {
-        id: "labels", type: "symbol", source: "gsivt", "source-layer": "Anno", filter: labelFilter(labelArea(0)),
+        id: "labels", type: "symbol", source: "gsivt", "source-layer": "Anno", filter: labelFilterAt(0),
         layout: {
           "text-field": ["get", "vt_text"],
           "text-font": ["NotoSansJP-Regular"],
