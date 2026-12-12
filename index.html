@@ -616,10 +616,21 @@ function readGpx(text) {
   const trk = read("trkpt");
   const pts = trk.length ? trk : read("rtept");
   if (pts.length < 2) throw new Error("GPXファイルにルートがありません。");
-  return { pts, sparse: !trk.length && pts.length <= 40 };
+  // 端の名前は、端の点自身の名前か、100m以内で最も近いウェイポイント (wpt) の名前。「Start」のように場所が分からない名前は使わない
+  const nameOf = (el) => {
+    const name = [...el.children].find((c) => c.localName === "name")?.textContent.trim();
+    return name && !/^(start|begin|finish|end|goal|スタート|ゴール)$/i.test(name) ? name : null;
+  };
+  const els = doc.getElementsByTagNameNS("*", trk.length ? "trkpt" : "rtept");
+  const wpts = [...doc.getElementsByTagNameNS("*", "wpt")].map((el) => ({ lat: +el.getAttribute("lat"), lon: +el.getAttribute("lon"), name: nameOf(el) }))
+    .filter((p) => p.name && Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  const endName = (el, at) => nameOf(el) ??
+    wpts.map((p) => ({ name: p.name, d: map.distance(p, at) })).filter((p) => p.d <= 100).sort((a, b) => a.d - b.d)[0]?.name;
+  const endNames = [endName(els[0], pts[0]), endName(els[els.length - 1], pts.at(-1))];
+  return { pts, sparse: !trk.length && pts.length <= 40, endNames };
 }
 
-const placeNames = new Map(); // 取り込んだルートの端の地名 "lat,lon" -> name
+const placeNames = new Map(); // 取り込んだルートの端の名前 "lat,lon" -> name
 const placeKey = (p) => `${p.lat},${p.lon}`;
 
 function withPlaceName(p) {
@@ -652,7 +663,7 @@ $("gpxfile").onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    let { pts, sparse } = readGpx(await file.text());
+    let { pts, sparse, endNames } = readGpx(await file.text());
     // 長い直線の途中でも変更の端を置けるように、50mを超える間隔は点で埋める
     if (!sparse) {
       pts = pts.flatMap((c, i) => {
@@ -677,6 +688,8 @@ $("gpxfile").onchange = async (e) => {
     const point = (at) => ({ lat: pts[at][0], lon: pts[at][1], ...(!sparse && { at }) });
     setPoints(sparse ? pts.map((_, i) => point(i)) : [point(0), point(pts.length - 1)]);
     map.fitBounds(pts.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+    // GPXに名前があればそれを使い、なければ地名を調べる
+    [start, goal].forEach((p, i) => endNames[i] && placeNames.set(placeKey(p), endNames[i]));
     reroute();
     namePlaces([start, goal]);
   } catch (err) {
