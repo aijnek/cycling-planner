@@ -389,27 +389,38 @@ const TOOLS = [
   },
 ];
 
+async function getPlaces(base, params) {
+  const url = new URL(base);
+  url.search = new URLSearchParams(params);
+  const r = await fetch(url, {
+    headers: { "User-Agent": "cycling-planner-prototype" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!r.ok) throw new Error(`場所を検索できませんでした (${r.status})`);
+  return r.json();
+}
+
 // 駅・峠・建物名はNominatimが得意で、番地までの住所は国土地理院の検索が得意。
 // 地理院は部分一致で無関係な候補も返すので、Nominatimで見つからないときだけ使う
 async function geocode(query) {
-  const get = async (base, params) => {
-    const url = new URL(base);
-    url.search = new URLSearchParams(params);
-    const r = await fetch(url, {
-      headers: { "User-Agent": "cycling-planner-prototype" },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!r.ok) throw new Error(`場所を検索できませんでした (${r.status})`);
-    return r.json();
-  };
-  const osm = await get("https://nominatim.openstreetmap.org/search", {
+  const osm = await getPlaces("https://nominatim.openstreetmap.org/search", {
     q: query, format: "jsonv2", limit: "5", "accept-language": "ja",
   });
   if (osm.length) return osm.map((p) => ({ name: p.display_name, type: p.type, lat: +p.lat, lon: +p.lon }));
-  const gsi = await get("https://msearch.gsi.go.jp/address-search/AddressSearch", { q: query });
+  const gsi = await getPlaces("https://msearch.gsi.go.jp/address-search/AddressSearch", { q: query });
   return gsi.slice(0, 5).map((p) => ({
     name: p.properties.title, type: "address", lat: p.geometry.coordinates[1], lon: p.geometry.coordinates[0],
   }));
+}
+
+// 座標のある町の名前。見つからなければnull。建物単位 (zoom=18) では無関係な店や通路の名前になりやすいので町単位で引く
+async function reverseGeocode({ lat, lon }) {
+  const p = await getPlaces("https://nominatim.openstreetmap.org/reverse", {
+    lat, lon, format: "jsonv2", zoom: "14", "accept-language": "ja",
+  });
+  const a = p.address ?? {};
+  const city = a.town ?? a.village ?? a.city;
+  return [...new Set([city, p.name])].filter(Boolean).join(" ") || null;
 }
 
 function findFeatures(kind, center, radiusKm) {
@@ -558,6 +569,9 @@ const server = http.createServer(async (req, res) => {
       const { query } = await readJson(req);
       if (typeof query !== "string" || !query.trim() || query.length > 200) throw new BadRequest("検索語が不正です");
       json(200, { results: await geocode(query.trim()) });
+    } else if (req.method === "POST" && req.url === "/api/reverse-geocode") {
+      const [point] = normPoints([await readJson(req)], 1, 1);
+      json(200, { name: await reverseGeocode(point) });
     } else if (req.method === "POST" && req.url === "/api/chat") {
       const body = await readJson(req);
       // 1行1JSONで途中経過を流す
