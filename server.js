@@ -167,6 +167,33 @@ function isNear(p, line, m) {
   });
 }
 
+// 同じ道を2度通る区間 (経由地までの往復など) を探す。200m未満は、道から外れた地点への出入りなので数えない
+// defer: 座標が一致する線分だけを数えるので、上下線が別の道になっている所や、取り込んだ軌跡と計算した区間の重なりは数えない。
+// それが原因でAIが往復を残すようなら、距離で判定する方法に替える
+function retraced(coords) {
+  const seen = new Set();
+  const sections = [];
+  let run = null;
+  for (let i = 1; i < coords.length; i++) {
+    const [a, b] = [coords[i - 1], coords[i]];
+    const key = [`${a[0]},${a[1]}`, `${b[0]},${b[1]}`].sort().join("|");
+    if (a[0] === b[0] && a[1] === b[1]) continue;
+    if (!seen.has(key)) {
+      seen.add(key);
+      run = null;
+      continue;
+    }
+    if (!run) sections.push((run = { from: { lat: a[0], lon: a[1] }, m: 0 }));
+    run.to = { lat: b[0], lon: b[1] };
+    run.m += meters(a, b);
+  }
+  const long = sections.filter((s) => s.m >= 200);
+  return {
+    retraced_km: toKm(long.reduce((sum, s) => sum + s.m, 0)),
+    retraced_sections: long.map(({ from, to, m }) => ({ from, to, km: toKm(m) })),
+  };
+}
+
 // 地点を置くと通行禁止が外されてしまう近さか (computeRouteを参照)
 const nearNogo = (p, nogos) => nogos.some((n) => meters(p, [n.lat, n.lon]) < NOGO_RADIUS_M * 2);
 
@@ -336,7 +363,12 @@ function detourNogos(waypoints, nogos, track) {
 
 // 地点のatは取り込んだ軌跡の何番目の点かを表す。atが増えていく2地点の間は軌跡をそのまま使い、残りだけを計算する
 async function planRoute(waypoints, prefs, nogos, track) {
-  if (!track) return computeRoute(waypoints, prefs, nogos);
+  const route = await (track ? planOnTrack(waypoints, prefs, nogos, track) : computeRoute(waypoints, prefs, nogos));
+  Object.assign(route.stats, retraced(route.coords));
+  return route;
+}
+
+async function planOnTrack(waypoints, prefs, nogos, track) {
   for (const w of waypoints) {
     if (w.at === undefined) continue;
     if (w.at >= track.length) throw new BadRequest("atが取り込んだルートの範囲を超えています");
@@ -412,7 +444,9 @@ Each user message ends with a <map_state> block: the route points, the routing p
 
 The app's standing defaults are traffic "very_low" and avoid_tunnels true, and the user has no control for either on screen. Keep them unless the user asks otherwise in the chat (for example, that busier roads or tunnels are fine), and when they do, change only what they asked for.
 
-How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used. The router favours paved roads and has no setting to prefer unpaved ones, so to include a forest or farm track, put via points on it. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by double-clicking the map or by dragging the route line away from a spot, and sees each as a cross on the map, which the app calls 通行禁止. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user. A via point that is off the natural line makes the route ride out to it and back along the same road; riders usually prefer a through route or a loop, so choose via points the route can pass through unless the user asked for an out-and-back.
+How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used. The router favours paved roads and has no setting to prefer unpaved ones, so to include a forest or farm track, put via points on it. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by double-clicking the map or by dragging the route line away from a spot, and sees each as a cross on the map, which the app calls 通行禁止. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user.
+
+plan_route also returns retraced_km, the distance ridden on road the route has already ridden in either direction, and retraced_sections, which gives where each such stretch starts (from) and ends (to) and its length. A via point that is off the natural line makes the route ride out to it and back along the same road, and then a section starts at that via point. Riders usually prefer a loop or a through route to an out-and-back, so treat retraced distance as a cost to keep down, not as something forbidden. Choose via points the route can pass through, and when a result has a retraced section longer than about 1 km, try to remove it: move that via point onto a road that carries on (over the pass and down the far side, or back along a different valley), or swap it for another climb or detour that fits into a loop. Do this even when distance and ascent already meet the request, within two or three extra plan_route calls; a result inside the 20% range with no long retraced section is better than one closer to the target that has one. Keep a retraced section when the user asked for an out-and-back or for a place with only one road in (a dead-end summit, a lookout), when the start and goal share the road next to them, or when every alternative misses the request by more, and then say in one sentence of the reply where the out-and-back is and how long.
 
 When <map_state> has imported_track, the user imported an existing route from a GPX file and wants to modify it, not replace it. imported_track lists sample points along it in riding order, each with "at", its index on the full track. Between two consecutive waypoints that both have "at", with the second larger, the app keeps the imported line exactly as it is; every other stretch is computed by the routing engine. So keep "at" on the waypoints that have it, and to change one part, add a waypoint with "at" just before it and one just after it (any index on the track works, not only the sampled ones), with your new via points without "at" between them. Pick these two close to the part being changed. Dropping "at" from a waypoint, or removing such a waypoint next to a changed part, recomputes the whole stretch up to the neighbouring waypoints, so do that only when the user wants it. A no-go area on the imported line is detoured by itself: the app adds the two waypoints with "at" around it. To shorten the ride, use a start or goal with a different "at". Tunnel, unpaved, busy-road and km_by_highway figures cover the whole route: for the stretches kept from the import, the app matches the imported line to the road map and reads the road attributes from it, so the tunnels list includes tunnels on kept stretches. imported_km is the distance kept from the import, and unknown_km is the part of it that could not be matched to a road (a road missing from the map, or a recording that strays from the road), which is left out of those figures. A tunnel, unpaved section or busy road on a kept stretch stays there until that part is recomputed, whatever the preferences say, because preferences only apply to computed stretches; to take one out, recompute just that part as described above. ascent_m is null when the file has no elevation. The user never sees "at" values, so describe places by name or label in your reply, and when unknown_km is more than a small share of the route, say that the tunnel, unpaved and busy-road figures leave that distance out.
 
