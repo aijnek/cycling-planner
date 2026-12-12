@@ -24,6 +24,9 @@
   ol#wps, ul#nogos { list-style: none; margin: 0; padding: 0; }
   ol#wps li, ul#nogos li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
   ol#wps .name, ul#nogos .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ol#wps input.name { min-width: 0; border: 1px solid transparent; border-radius: 6px; padding: 1px 5px; margin: 0 -4px; background: none; font: inherit; color: inherit; }
+  ol#wps input.name:hover, ol#wps input.name:focus { border-color: var(--line); }
+  ol#wps input.name::placeholder { color: inherit; opacity: 1; }
   .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
   .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; } .pt.nogo { position: relative; background: #fff; color: #cf222e; border-color: #cf222e; font-size: 15px; }
@@ -151,6 +154,7 @@ const markers = L.layerGroup().addTo(map);
 // 地点は {lat, lon, name?, at?, out?}。地図とAIの両方で S / 1, 2, ... / G / A, B, ... のラベルで呼ぶ
 let start = null, goal = null, vias = [];
 let pins = [];        // AIへの依頼で「ここ」と指すためのマーク {label, lat, lon, name?}
+const JOINT_NAME = "元のルートとの接続点"; // server.jsと同じ値
 let track = null;     // 取り込んだGPXの軌跡 [[lat, lon, ele]]。地点のatはこの配列の番号で、atのある地点が続く区間は軌跡をそのまま使う。
                       // 通行禁止に掛かって計算し直した区間は、その始まりの地点にサーバーがoutを付ける
 let nogos = [];       // 通行禁止エリアの中心 {lat, lon}。半径はNOGO_RADIUS_M
@@ -191,7 +195,7 @@ function undo() {
 $("undo").onclick = undo;
 document.addEventListener("keydown", (e) => {
   // 入力欄では文字入力の取り消しを優先する
-  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target.matches("input[type=search], textarea")) {
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target.matches("input:not([type=checkbox]), textarea")) {
     e.preventDefault();
     undo();
   }
@@ -258,14 +262,51 @@ function draw() {
   drawSide();
 }
 
-function drawSide() {
+let wpsKey = ""; // 一覧に表示中の内容
+const currentWpsKey = () => JSON.stringify(entries().map((e) => [e.label, e.p.lat, e.p.lon, e.p.name]));
+
+// 地点の一覧を作り直す。名前を入力している間は消さないように待ち、内容が同じなら何もしない
+function drawWps() {
+  const key = currentWpsKey();
+  if (key === wpsKey || $("wps").contains(document.activeElement?.closest("input"))) return;
+  wpsKey = key;
   $("wps").replaceChildren(...entries().map((e) => {
     const li = document.createElement("li");
-    li.innerHTML = `<span class="pt ${e.cls}">${e.label}</span><span class="name"></span><button class="x" aria-label="削除">×</button>`;
-    li.querySelector(".name").textContent = e.p.name ?? `${e.p.lat.toFixed(4)}, ${e.p.lon.toFixed(4)}`;
+    li.innerHTML = `<span class="pt ${e.cls}">${e.label}</span><input type="text" class="name" maxlength="80" autocomplete="off" title="クリックして名前を変更"><button class="x" aria-label="削除">×</button>`;
+    const input = li.querySelector("input");
+    input.setAttribute("aria-label", `${e.label}の名前`);
+    input.placeholder = `${e.p.lat.toFixed(4)}, ${e.p.lon.toFixed(4)}`;
+    input.value = e.p.name ?? "";
+    input.onkeydown = (ev) => {
+      if (ev.isComposing) return;
+      if (ev.key === "Escape") input.value = e.p.name ?? "";
+      if (ev.key === "Enter" || ev.key === "Escape") input.blur();
+    };
+    input.onblur = () => {
+      const name = input.value.trim();
+      if (name !== (e.p.name ?? "")) renamePoint(e, name);
+      drawWps(); // 入力中に見送った作り直しをここで行う
+    };
     li.querySelector("button").onclick = () => { checkpoint(); e.remove(); reroute(); };
     return li;
   }));
+}
+
+// 入力中に地点が増えたり並びが変わったりしても、名前を付けようとした地点を位置で見つける
+function renamePoint(e, name) {
+  const now = entries().find((x) => x.cls === e.cls && map.distance(x.p, e.p) < 1);
+  if (!now) return;
+  checkpoint();
+  const { name: _, ...p } = now.p;
+  e.p = name ? { ...p, name } : p;
+  now.move(e.p);
+  wpsKey = currentWpsKey(); // 入力欄はすでに新しい名前なので作り直さない。続けて押した×ボタンが効くようにするため
+  if (routePending) reroute(); // 計算中の結果には古い名前が入っているので取り直す
+  else draw();
+}
+
+function drawSide() {
+  drawWps();
   $("wphint").hidden = Boolean(start && goal);
   $("nogos").replaceChildren(...nogos.map((_, i) => {
     const li = document.createElement("li");
@@ -419,7 +460,7 @@ function bendTrack(pts, i, p, at, snap) {
   const joint = (dir, end) => {
     let k = at;
     for (let d = 0; k !== end && (d < reach || nogos.some((n) => map.distance(track[k], n) < NOGO_RADIUS_M * 2)); k += dir) d += map.distance(track[k], track[k + dir]);
-    return k === end ? [] : [{ lat: track[k][0], lon: track[k][1], at: k, name: "元のルートとの接続点" }];
+    return k === end ? [] : [{ lat: track[k][0], lon: track[k][1], at: k, name: JOINT_NAME }];
   };
   const before = pts[i - 1]?.at < at && !pts[i - 1].out ? joint(-1, pts[i - 1].at) : [];
   const after = pts[i + 1]?.at > at && !pts[i].out ? joint(1, pts[i + 1].at) : [];
@@ -619,20 +660,26 @@ function readGpx(text) {
   const pts = trk.length ? trk : read("rtept");
   if (pts.length < 2) throw new Error("GPXファイルにルートがありません。");
   // 端の名前は、端の点自身の名前か、100m以内で最も近いウェイポイント (wpt) の名前。
+  const childText = (el, tag) => [...el.children].find((c) => c.localName === tag)?.textContent.trim();
   const nameOf = (el) => {
-    const name = [...el.children].find((c) => c.localName === "name")?.textContent.trim();
+    const name = childText(el, "name");
     return name && !VAGUE_NAME.test(name) ? name : null;
   };
   const els = doc.getElementsByTagNameNS("*", trk.length ? "trkpt" : "rtept");
-  const wpts = [...doc.getElementsByTagNameNS("*", "wpt")].map((el) => ({ lat: +el.getAttribute("lat"), lon: +el.getAttribute("lon"), name: nameOf(el) }))
-    .filter((p) => p.name && Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  const all = [...doc.getElementsByTagNameNS("*", "wpt")].map((el) => ({ lat: +el.getAttribute("lat"), lon: +el.getAttribute("lon"), name: nameOf(el), raw: childText(el, "name"), type: childText(el, "type") }))
+    .filter((p) => p.raw && Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  // このアプリで保存したGPXは、typeでどの地点の名前かが分かる
+  const own = doc.documentElement.getAttribute("creator") === "cycling-planner" ? all.filter((p) => /^(start|via|goal)$/.test(p.type)) : [];
+  const wpts = all.filter((p) => p.name && !own.includes(p));
   const endName = (el, at) => nameOf(el) ??
     wpts.map((p) => ({ name: p.name, d: map.distance(p, at) })).filter((p) => p.d <= 100).sort((a, b) => a.d - b.d)[0]?.name;
-  const endNames = [endName(els[0], pts[0]), endName(els[els.length - 1], pts.at(-1))];
-  return { pts, sparse: !trk.length && pts.length <= 40, endNames };
+  const ownName = (type) => own.find((p) => p.type === type)?.raw;
+  const endNames = [ownName("start") ?? endName(els[0], pts[0]), ownName("goal") ?? endName(els[els.length - 1], pts.at(-1))];
+  const vias = own.filter((p) => p.type === "via").map((p) => ({ lat: p.lat, lon: p.lon, name: p.raw }));
+  return { pts, sparse: !trk.length && pts.length <= 40, endNames, vias };
 }
 
-const placeNames = new Map(); // 取り込んだルートの端の名前 "lat,lon" -> name
+const placeNames = new Map(); // 取り込んだルートの端の地名 "lat,lon" -> name
 const placeKey = (p) => `${p.lat},${p.lon}`;
 
 function withPlaceName(p) {
@@ -643,7 +690,7 @@ function withPlaceName(p) {
 // 取り込んだルートのスタートとゴールの地名を調べる。調べられなければ座標の表示のままにする
 async function namePlaces(points) {
   for (const p of points) { // 公開サーバーへの同時アクセスを避けるため1つずつ
-    if (placeNames.has(placeKey(p))) continue;
+    if (p.name || placeNames.has(placeKey(p))) continue;
     try {
       const r = await fetch("/api/reverse-geocode", {
         method: "POST",
@@ -665,7 +712,7 @@ $("gpxfile").onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    let { pts, sparse, endNames } = readGpx(await file.text());
+    let { pts, sparse, endNames, vias: named } = readGpx(await file.text());
     // 長い直線の途中でも変更の端を置けるように、50mを超える間隔は点で埋める
     if (!sparse) {
       pts = pts.flatMap((c, i) => {
@@ -687,11 +734,20 @@ $("gpxfile").onchange = async (e) => {
     checkpoint();
     // 点の少ないルート (rte) は曲がり角だけの一覧なので、経由地として道をつなぐ
     track = sparse ? null : pts;
-    const point = (at) => ({ lat: pts[at][0], lon: pts[at][1], ...(!sparse && { at }) });
-    setPoints(sparse ? pts.map((_, i) => point(i)) : [point(0), point(pts.length - 1)]);
-    map.fitBounds(pts.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+    const point = (at, name) => ({ lat: pts[at][0], lon: pts[at][1], ...(!sparse && { at }), ...(name && { name }) });
+    const last = pts.length - 1;
+    const mids = [];
+    if (sparse) for (let i = 1; i < last; i++) mids.push(point(i));
+    else {
+      // このアプリで名前を付けた経由地は、線の上の同じ位置に戻す
+      for (const v of named.slice(0, 38)) {
+        const from = (mids.at(-1)?.at ?? 0) + 1;
+        if (from < last) mids.push(point(nearestIndex(v, from, pts.slice(0, last)), v.name));
+      }
+    }
     // GPXに名前があればそれを使い、なければ地名を調べる
-    [start, goal].forEach((p, i) => endNames[i] && placeNames.set(placeKey(p), endNames[i]));
+    setPoints([point(0, endNames[0]), ...mids, point(last, endNames[1])]);
+    map.fitBounds(pts.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
     reroute();
     namePlaces([start, goal]);
   } catch (err) {
@@ -705,12 +761,15 @@ $("gpx").onclick = () => {
   const pts = route.coords
     .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
     .join("\n");
-  // スタートとゴールの名前は、線の端と同じ位置のウェイポイントとして入れる。取り込むときはreadGpxがこれを読む
+  // 地点の名前は、その地点に最も近い線の上のウェイポイントとして入れる。取り込むときはreadGpxがtypeで見分ける
   const esc = (t) => t.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]);
-  const wpts = [[start, route.coords[0]], [goal, route.coords.at(-1)]]
-    .filter(([p]) => p.name && !VAGUE_NAME.test(p.name))
-    .map(([p, [lat, lon]]) => `<wpt lat="${lat}" lon="${lon}"><name>${esc(p.name)}</name></wpt>\n`)
-    .join("");
+  let from = 0;
+  const wpts = entries().map(({ p, cls }, i) => {
+    if (cls === "via") from = route.wpIndex?.[i] ?? nearestIndex(p, from);
+    const [lat, lon] = cls === "start" ? route.coords[0] : cls === "goal" ? route.coords.at(-1) : route.coords[from];
+    if (!p.name || p.name === JOINT_NAME) return "";
+    return `<wpt lat="${lat}" lon="${lon}"><name>${esc(p.name)}</name><type>${cls}</type></wpt>\n`;
+  }).join("");
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="cycling-planner" xmlns="http://www.topografix.com/GPX/1/1">
 <metadata><name>${name}</name></metadata>
@@ -761,7 +820,12 @@ async function send() {
       save();
       routeSeq++; // 計算中の手動編集の結果で上書きされないようにする
       routePending = false;
-      vias = [...ev.waypoints];
+      // AIが名前を省いたり「S」のようなラベルを入れたりした地点は、いまの名前を残す
+      const before = entries();
+      vias = ev.waypoints.map(({ name, ...p }) => {
+        const keep = name && !VAGUE_NAME.test(name) ? name : before.find((e) => map.distance(e.p, p) < 1)?.p.name;
+        return keep ? { ...p, name: keep } : p;
+      });
       start = vias.shift();
       goal = vias.pop();
       Object.assign(prefs, ev.prefs);
