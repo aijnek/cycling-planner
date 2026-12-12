@@ -392,12 +392,18 @@ function setCamera(cam, target) {
   camera = { c, f, r, u, w, h, focal: (h / 2) / Math.tan((map.getVerticalFieldOfView() / 2) * rad) };
 }
 
-function drawLandmarks(rider, exag) {
+function drawLandmarks(rider, exag, riderAlt) {
   const top = 14, shown = [];
   for (const m of landmarks) {
     const d = distM(rider, [m.lat, m.lon]);
     const p = d <= LANDMARK_RANGE ? projectPoint(m.lat, m.lon, m.ele * exag) : null;
     if (!p || p.x < 30 || p.x > camera.w - 70 || p.y > camera.h) { m.el.classList.remove("on"); continue; }
+    // 画面より上にあるものは、ふもと（自転車と同じ高さ）が画面に入っているときだけ出す。
+    // 見えている範囲より遠くにある低い山などを、上端に出し続けないように
+    if (p.y < top + 20) {
+      const foot = projectPoint(m.lat, m.lon, Math.min(riderAlt, m.ele * exag));
+      if (!foot || foot.y < top) { m.el.classList.remove("on"); continue; }
+    }
     shown.push({ m, p, d });
   }
   // 出ているものを優先して近いものから置き、先に置いた名前と重なるものは出さない。出入りを繰り返してちらつかないように
@@ -539,7 +545,7 @@ function render(snap = false, dt = 0) {
   userMoved = false;
   $("landmarks").classList.remove("hidden");
   setCamera([camLL[0], camLL[1], base + camLift], [p[0], p[1], riderAlt]);
-  drawLandmarks(p, exag);
+  drawLandmarks(p, exag, riderAlt);
   updateLabels(snap);
   $("seek").value = Math.round((pos / total) * 1000);
   $("profile-cursor").setAttribute("x1", (pos / total) * 600);
