@@ -6,4 +6,4 @@ features/*.pbf
 features/*.part
 features/*.geojsonseq
 .DS_Store
-.claude/settings.local.json
+.claude/
