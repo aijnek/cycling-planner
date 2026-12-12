@@ -112,7 +112,11 @@
     #top { flex: 1; }
     #profile { height: 70px; }
     .split { display: none; }
-    body[data-tab=info] aside, body:not([data-tab=info]) #info, body:not([data-tab=points]) #top, body:not([data-tab=chat]) #chat { display: none; }
+    body[data-tab=info] aside, body:not([data-tab=points]) #top, body:not([data-tab=chat]) #chat { display: none; }
+    /* ルート情報のタブを開いていない間も、計算中やエラーの表示だけは地図の左下 (地図の出典の上) に出す */
+    body:not([data-tab=info]) #info { grid-area: 1 / 1; place-self: end start; z-index: 1001; display: block; overflow: visible; margin: 0 6px 22px; padding: 0; background: none; pointer-events: none; }
+    body:not([data-tab=info]) #info > :not(#summary), body:not([data-tab=info]) #summary > dl, body:not([data-tab=info]) #status:empty { display: none; }
+    body:not([data-tab=info]) #status { margin: 0; padding: 2px 8px; border-radius: 6px; background: #fffffff0; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
   }
 </style>
 </head>
