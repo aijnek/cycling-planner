@@ -235,8 +235,27 @@ const MATCH_PROFILES = [
 async function matchRoads(track) {
   const cum = [0];
   for (let i = 1; i < track.length; i++) cum.push(cum[i - 1] + meters(track[i - 1], track[i]));
+  // 軌跡がi番目の点で来た道を戻っているか (道から外れた経由地までの往復など)。折り返しをまたぐ区間は、計算した経路が往復を省いて
+  // 短くなり、長さが合わないので、折り返す点も計算の端にする。
+  // 隣の点との向きが反対で、軌跡に沿って25m以上離れた前後の点との向きも反対のときに限る。走行ログは止まっている間に座標が
+  // 数mの範囲で揺れて隣の点との向きが何度も反対になるので、前後の点が15m以上離れていない所は折り返しとしない。
+  // 片道25mより短い往復は、またいでも長さの許容範囲に収まる
+  const opposite = (a, i, b) => {
+    const k = Math.cos(track[i][0] * RAD);
+    const [ux, uy] = [(track[i][1] - track[a][1]) * k, track[i][0] - track[a][0]];
+    const [vx, vy] = [(track[b][1] - track[i][1]) * k, track[b][0] - track[i][0]];
+    return ux * vx + uy * vy < -0.9 * Math.hypot(ux, uy) * Math.hypot(vx, vy);
+  };
+  const turnsBack = (i) => {
+    let [a, b] = [i - 1, i + 1];
+    while (b < track.length - 1 && cum[b] === cum[i]) b++; // 同じ座標が続く点は飛ばす
+    if (!opposite(a, i, b)) return false; // 同じ座標の点との向きは反対にならない
+    while (a > 0 && cum[i] - cum[a] < 25) a--;
+    while (b < track.length - 1 && cum[b] - cum[i] < 25) b++;
+    return meters(track[a], track[i]) >= 15 && meters(track[i], track[b]) >= 15 && opposite(a, i, b);
+  };
   const vias = [0]; // 計算の端にする点の、軌跡上の番号
-  for (let i = 1; i < track.length - 1; i++) if (cum[i] - cum[vias.at(-1)] >= MATCH_STEP_M) vias.push(i);
+  for (let i = 1; i < track.length - 1; i++) if (cum[i] - cum[vias.at(-1)] >= MATCH_STEP_M || turnsBack(i)) vias.push(i);
   vias.push(track.length - 1);
   const n = vias.length - 1;
 
