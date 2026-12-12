@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>フライオーバー</title>
+<title>3D走行イメージ</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css">
+<script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
 <style>
   html, body { margin: 0; height: 100%; font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif; color: #1d2433; }
   #map { position: absolute; inset: 0; }
@@ -174,6 +175,47 @@ maplibregl.addProtocol("gsidem", async (params, abort) => {
 });
 
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>';
+
+// ---- 地名 ----
+// 地理院の最適化ベクトルタイルの注記から、目印になる地名・施設名だけを、自転車の少し後ろから先のルートの近くに限って出す
+maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);
+// 注記分類コード (vt_code)。https://maps.gsi.go.jp/help/pdf/vector/optbv_featurecodes.pdf
+const LABEL_CODES = [
+  210, 220, 800,           // 町字名、集落名
+  311, 312, 313, 810,      // 山
+  321, 820, 322, 323, 822, // 湖沼、川、沢・谷・滝
+  331, 830, 332, 831, 832, // 高原、峠・温泉など
+  412, 860, 422,           // 道の駅など、駅
+  521, 532, 534, 870,      // ダム、名所、公園
+  651, 661, 662, 681,      // 動植物園、神社、寺院、主要な建物
+];
+const LABEL_BEHIND = 200, LABEL_AHEAD = 3000, LABEL_RADIUS = 700; // m
+// 地理院の標準地図と同じく、ズーム16以上ではズーム17用の注記と重ならないように選ぶ
+function labelFilter(area) {
+  const base = (flag) => ["all",
+    ["==", ["geometry-type"], "Point"], ["has", "vt_text"],
+    ["in", ["get", "vt_code"], ["literal", LABEL_CODES]],
+    ...(flag ? [["in", ["get", "vt_flag17"], ["literal", flag]]] : []),
+    ["within", area],
+  ];
+  return ["step", ["zoom"], base(null), 16, base([0, 1]), 17, base([1, 2])];
+}
+// 距離dの少し後ろから先LABEL_AHEADまでのルートの周り (半径LABEL_RADIUSの円を並べたもの)
+function labelArea(d) {
+  const polys = [];
+  for (let x = Math.max(0, d - LABEL_BEHIND); x <= Math.min(total, d + LABEL_AHEAD); x += 250) {
+    const p = at(x), ring = [];
+    for (let k = 0; k <= 12; k++) { const q = offset(p, k * 30, LABEL_RADIUS); ring.push([q[1], q[0]]); }
+    polys.push([ring]);
+  }
+  return { type: "MultiPolygon", coordinates: polys };
+}
+let labelPos = -Infinity;
+function updateLabels(force = false) {
+  if (!force && Math.abs(pos - labelPos) < 300) return;
+  labelPos = pos;
+  map.setFilter("labels", labelFilter(labelArea(pos)));
+}
 const start = at(0);
 const map = new maplibregl.Map({
   container: "map",
@@ -193,6 +235,10 @@ const map = new maplibregl.Map({
         type: "raster-dem", tileSize: 256, maxzoom: 14, encoding: "terrarium", attribution: GSI,
         tiles: ["gsidem://cyberjapandata.gsi.go.jp/xyz/dem_png/{z}/{x}/{y}.png"],
       },
+      gsivt: {
+        type: "vector", minzoom: 4, maxzoom: 16, attribution: '<a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank">国土地理院最適化ベクトルタイル</a>',
+        tiles: ["pmtiles://https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/optimal_bvmap-v1.pmtiles/{z}/{x}/{y}"],
+      },
       route: { type: "geojson", data: { type: "LineString", coordinates: coords.map(([la, lo]) => [lo, la]) } },
       rider: { type: "geojson", data: { type: "Point", coordinates: [start[1], start[0]] } },
     },
@@ -201,7 +247,22 @@ const map = new maplibregl.Map({
       { id: "route-casing", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 7, "line-opacity": 0.9 } },
       { id: "route", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ff5a1f", "line-width": 4 } },
       { id: "rider", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": "#4c3fe0", "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } },
+      {
+        id: "labels", type: "symbol", source: "gsivt", "source-layer": "Anno", filter: labelFilter(labelArea(0)),
+        layout: {
+          "text-field": ["get", "vt_text"],
+          "text-font": ["NotoSansJP-Regular"],
+          // 地名・山・川など広い範囲の名前は大きく、施設は小さく
+          "text-size": ["match", ["get", "vt_code"], [210, 220, 800, 311, 312, 810, 321, 820], 15, 13],
+          // 地名・山・湖・峠・駅・ダムを優先し、重なったら施設名を省く
+          "symbol-sort-key": ["match", ["get", "vt_code"], [220, 311, 312, 810, 321, 820], 1, [210, 800, 332, 832, 422, 521, 412, 860], 2, [322, 323, 822, 331, 830, 831, 532], 3, 4],
+          "text-padding": 8,
+          "text-max-width": 8,
+        },
+        paint: { "text-color": "#fff", "text-halo-color": "rgba(20, 24, 33, 0.8)", "text-halo-width": 1.8 },
+      },
     ],
+    glyphs: "https://gsi-cyberjapan.github.io/optimal_bvmap/glyphs/{fontstack}/{range}.pbf",
     terrain: { source: "dem", exaggeration: 1.5 },
     sky: {
       "sky-color": "#8cc0ee", "horizon-color": "#dfeaf3", "fog-color": "#dfeaf3",
@@ -273,6 +334,7 @@ function render(snap = false, dt = 0) {
   // 自転車を、下の操作パネルを除いた範囲の中央より少し下に置く
   const h = map.getContainer().clientHeight, panel = $("panel").offsetHeight + 12;
   map.jumpTo({ ...opts, padding: { top: (h - panel) * 0.25, bottom: panel, left: 0, right: 0 } });
+  updateLabels(snap);
   $("seek").value = Math.round((pos / total) * 1000);
   $("profile-cursor").setAttribute("x1", (pos / total) * 600);
   $("profile-cursor").setAttribute("x2", (pos / total) * 600);

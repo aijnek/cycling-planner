@@ -99,6 +99,7 @@
   .pt.slot.start { border-color: #1a7f37; color: #1a7f37; } .pt.slot.goal { border-color: #cf222e; color: #cf222e; }
   .pick .leaflet-popup-content { margin: 8px 10px; }
   #fit svg { vertical-align: middle; }
+  #view3d { width: auto; padding: 0 10px; font-size: 13px; font-weight: 600; white-space: nowrap; }
   .menu { display: grid; gap: 4px; }
   .menu button { text-align: left; }
   /* 幅と高さを変える境目。スクロールバーに重ならないよう、サイドパネルの境目は地図の側に出す。地図の操作ボタン (z-index 1000) より手前に置く */
@@ -161,7 +162,6 @@
     <div class="row" style="gap: 6px">
       <button id="base" disabled title="いまのルートを基準にして、以後は動かした場所の前後だけを計算し直します">ベースとして保存</button>
       <button id="gpx" disabled>GPXを保存</button>
-      <button id="flyover" disabled title="ルートに沿って3D地形の上を飛ぶ映像を新しいタブで開きます">フライオーバー</button>
     </div>
   </div>
   <div id="chat">
@@ -242,6 +242,26 @@ fitControl.onAdd = () => {
   return el;
 };
 fitControl.addTo(map);
+
+// 3D走行イメージ (flyover.html) を新しいタブで開く。ルートはlocalStorageで渡す。地図と航空写真の切り替えの下に置く
+const view3dControl = L.control({ position: "topright" });
+view3dControl.onAdd = () => {
+  const el = L.DomUtil.create("div", "leaflet-bar");
+  el.innerHTML = '<a id="view3d" href="#" role="button" class="leaflet-disabled" aria-disabled="true" title="ルートに沿って3D地形の上を進む映像を新しいタブで開きます">3Dで見る</a>';
+  L.DomEvent.disableClickPropagation(el);
+  el.firstChild.onclick = (e) => {
+    e.preventDefault();
+    if (!route || routePending) return;
+    try {
+      localStorage.setItem("cycling-planner-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords }));
+    } catch {
+      return setStatus("ルートが大きすぎて3D表示に渡せません", true);
+    }
+    window.open("/flyover", "_blank");
+  };
+  return el;
+};
+view3dControl.addTo(map);
 
 // 地点は {lat, lon, name?, at?, out?}。地図とAIの両方で S / 1, 2, ... / G / A, B, ... のラベルで呼ぶ
 let start = null, goal = null, vias = [];
@@ -503,7 +523,8 @@ function drawSide() {
   $("s-unp").textContent = s ? `${s.unpaved_km} km` : "-";
   $("s-busy").textContent = s ? `${s.busy_road_km} km` : "-";
   $("gpx").disabled = !route;
-  $("flyover").disabled = !route || routePending;
+  $("view3d").classList.toggle("leaflet-disabled", !route || routePending);
+  $("view3d").setAttribute("aria-disabled", String(!route || routePending));
   // AIは送った時点の軌跡をもとにルートを返すので、応答を待つ間は軌跡を差し替えない
   $("base").disabled = !route || routePending || busy;
   $("reverse").disabled = !(start && goal) || busy;
@@ -1064,16 +1085,6 @@ $("base").onclick = () => {
     endNames: [pts[0].name, pts.at(-1).name],
     vias: pts.slice(1, -1),
   }, "ベースとして保存しました");
-};
-
-// フライオーバーは別のページ (flyover.html)。ルートはlocalStorageで渡す
-$("flyover").onclick = () => {
-  try {
-    localStorage.setItem("cycling-planner-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords }));
-  } catch {
-    return setStatus("ルートが大きすぎてフライオーバーに渡せません", true);
-  }
-  window.open("/flyover", "_blank");
 };
 
 $("gpx").onclick = () => {
