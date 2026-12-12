@@ -235,8 +235,19 @@ const MATCH_PROFILES = [
 async function matchRoads(track) {
   const cum = [0];
   for (let i = 1; i < track.length; i++) cum.push(cum[i - 1] + meters(track[i - 1], track[i]));
+  // 軌跡がi番目の点で来た道を戻っているか (道から外れた経由地までの往復など)。折り返しをまたぐ区間は、計算した経路が往復を省いて
+  // 短くなり、長さが合わないので、折り返す点も計算の端にする
+  const turnsBack = (i) => {
+    let next = i + 1;
+    while (next < track.length - 1 && cum[next] === cum[i]) next++; // 同じ座標が続く点は飛ばす
+    if (cum[i - 1] === cum[i] || cum[next] === cum[i]) return false;
+    const k = Math.cos(track[i][0] * RAD);
+    const [ux, uy] = [(track[i][1] - track[i - 1][1]) * k, track[i][0] - track[i - 1][0]];
+    const [vx, vy] = [(track[next][1] - track[i][1]) * k, track[next][0] - track[i][0]];
+    return ux * vx + uy * vy < -0.9 * Math.hypot(ux, uy) * Math.hypot(vx, vy);
+  };
   const vias = [0]; // 計算の端にする点の、軌跡上の番号
-  for (let i = 1; i < track.length - 1; i++) if (cum[i] - cum[vias.at(-1)] >= MATCH_STEP_M) vias.push(i);
+  for (let i = 1; i < track.length - 1; i++) if (cum[i] - cum[vias.at(-1)] >= MATCH_STEP_M || turnsBack(i)) vias.push(i);
   vias.push(track.length - 1);
   const n = vias.length - 1;
 
