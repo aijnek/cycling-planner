@@ -1,0 +1,7 @@
+node_modules/
+frames/
+out/
+public/
+audio/*.wav
+cap/cache/
+cap/.profile-*/
