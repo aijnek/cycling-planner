@@ -44,9 +44,9 @@
   .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
   dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 8px; }
   dt { font-size: 11.5px; color: var(--muted); } dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-  .head h2 { margin: 0; }
-  #undo { padding: 2px 8px; font-size: 12.5px; }
+  #undo, #redo { display: grid; place-items: center; width: 32px; height: 30px; padding: 0; }
+  #undo svg, #redo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #redo svg { transform: scaleX(-1); }
   #profwrap { position: relative; }
   #profile { display: block; width: 100%; height: 56px; background: var(--bg); border-radius: 6px; cursor: crosshair; }
   #profile-tip { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 4px; background: #f6f7f9d9; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -96,10 +96,7 @@
       <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
     </section>
     <section>
-      <div class="head">
-        <h2>地点</h2>
-        <button id="undo" disabled title="直前の変更を元に戻す (⌘Z / Ctrl+Z)">元に戻す</button>
-      </div>
+      <h2>地点</h2>
       <form id="search" role="search">
         <input id="q" type="search" placeholder="地名・住所・建物名で検索" aria-label="場所を検索">
         <button>検索</button>
@@ -128,6 +125,10 @@
       </div>
       <p class="hint" id="trackhint" hidden>取り込んだルートは、動かした場所の前後だけを計算し直します。<span id="unknownnote"></span></p>
       <p id="status" role="status"></p>
+      <div class="row" style="gap: 6px; margin-bottom: 6px">
+        <button id="undo" disabled aria-label="元に戻す" title="元に戻す (⌘Z / Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5"/><path d="M4 10h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
+        <button id="redo" disabled aria-label="やり直す" title="やり直す (⇧⌘Z / Ctrl+Shift+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5"/><path d="M4 10h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
+      </div>
       <div class="row" style="gap: 6px">
         <button id="base" disabled title="いまのルートを基準にして、以後は動かした場所の前後だけを計算し直します">ベースとして保存</button>
         <button id="gpx" disabled>GPXを保存</button>
@@ -199,19 +200,24 @@ let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, el
 const DEFAULT_PREFS = { traffic: "very_low", avoid_tunnels: true };
 const prefs = { ...DEFAULT_PREFS };
 
-// ---- 元に戻す ----
+// ---- 元に戻す・やり直す ----
 
-const undoStack = [];
+const undoStack = [], redoStack = [];
+
+const snapshot = () => ({ start, goal, vias: [...vias], pins: [...pins], nogos: [...nogos], prefs: { ...prefs }, track, routeName, route: routePending ? null : route });
 
 // 地点や条件を変える直前に呼ぶ
 function checkpoint() {
-  undoStack.push({ start, goal, vias: [...vias], pins: [...pins], nogos: [...nogos], prefs: { ...prefs }, track, routeName, route: routePending ? null : route });
+  undoStack.push(snapshot());
   if (undoStack.length > 50) undoStack.shift();
+  redoStack.length = 0; // 新しく変更したら、元に戻した分はやり直せなくなる
 }
 
-function undo() {
-  if (busy || !undoStack.length) return; // AIがルートを書き換えている間は戻さない
-  const s = undoStack.pop();
+// fromに控えた最後の状態にし、いまの状態をtoに控える
+function restore(from, to) {
+  if (busy || !from.length) return; // AIがルートを書き換えている間は戻さない
+  to.push(snapshot());
+  const s = from.pop();
   ({ start, goal, vias, pins, nogos, track, routeName } = s);
   Object.assign(prefs, s.prefs);
   if (!s.route && start && goal) return reroute(); // ルートを控えていなかった状態は計算し直す
@@ -222,13 +228,20 @@ function undo() {
   draw();
 }
 
+const undo = () => restore(undoStack, redoStack);
+const redo = () => restore(redoStack, undoStack);
+
 $("undo").onclick = undo;
+$("redo").onclick = redo;
 document.addEventListener("keydown", (e) => {
   // 入力欄では文字入力の取り消しを優先する
-  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target.matches("input:not([type=checkbox]), textarea")) {
-    e.preventDefault();
-    undo();
-  }
+  if (!(e.metaKey || e.ctrlKey) || e.target.matches("input:not([type=checkbox]), textarea")) return;
+  const key = e.key.toLowerCase();
+  // やり直すは ⇧⌘Z / Ctrl+Shift+Z と、Windowsで一般的な Ctrl+Y
+  const fn = key === "z" ? (e.shiftKey ? redo : undo) : key === "y" && e.ctrlKey && !e.shiftKey ? redo : null;
+  if (!fn) return;
+  e.preventDefault();
+  fn();
 });
 
 // ルート上の地点を、ラベルと操作つきで順に並べる
@@ -361,6 +374,7 @@ function drawSide() {
     return li;
   }));
   $("undo").disabled = !undoStack.length;
+  $("redo").disabled = !redoStack.length;
 
   const changed = [];
   if (prefs.traffic !== DEFAULT_PREFS.traffic) changed.push(prefs.traffic === "low" ? "交通量は少なめ" : "交通量は気にしない");
@@ -931,7 +945,9 @@ $("gpx").onclick = () => {
   // 日付と距離から付けた名前は古くなるので覚えない
   const kept = name === fallback ? "" : name;
   // 保存のあとで変更を元に戻しても付けた名前が残るように、いまのルートの履歴 (同じ取り込みで同じ名前の間) も書き換える
-  for (let i = undoStack.length - 1; i >= 0 && undoStack[i].track === track && undoStack[i].routeName === routeName; i--) undoStack[i].routeName = kept;
+  for (const stack of [undoStack, redoStack]) {
+    for (let i = stack.length - 1; i >= 0 && stack[i].track === track && stack[i].routeName === routeName; i--) stack[i].routeName = kept;
+  }
   routeName = kept;
   const pts = route.coords
     .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
