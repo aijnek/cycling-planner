@@ -155,6 +155,7 @@
     <div class="row" style="gap: 6px; margin-bottom: 6px">
       <button id="undo" disabled aria-label="元に戻す" title="元に戻す (⌘Z / Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5"/><path d="M4 10h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
       <button id="redo" disabled aria-label="やり直す" title="やり直す (⇧⌘Z / Ctrl+Shift+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5"/><path d="M4 10h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
+      <button id="reverse" disabled title="ルートを逆順にする">逆順</button>
       <button id="clear">クリア</button>
     </div>
     <div class="row" style="gap: 6px">
@@ -456,6 +457,7 @@ function drawSide() {
   $("gpx").disabled = !route;
   // AIは送った時点の軌跡をもとにルートを返すので、応答を待つ間は軌跡を差し替えない
   $("base").disabled = !route || routePending || busy;
+  $("reverse").disabled = !(start && goal) || busy;
   $("fit").classList.toggle("leaflet-disabled", !route);
   $("fit").setAttribute("aria-disabled", String(!route));
   drawProfile();
@@ -791,6 +793,18 @@ map.on("click", (e) => {
   else setEnd(start ? "goal" : "start", { lat: e.latlng.lat, lon: e.latlng.lng });
 });
 
+// スタートとゴールを入れ替え、経由地の順番を逆にする。取り込んだ線をそのまま使う区間は同じ線を逆向きにたどり、
+// 計算する区間は逆向きで計算し直す。一方通行や下りの重みで、逆向きには同じ道を選べないことがあるため
+$("reverse").onclick = () => {
+  checkpoint();
+  const pts = [start, ...vias, goal].reverse();
+  const last = track ? track.length - 1 : 0;
+  // outは計算し直す区間の始まりの地点に付くので、逆順では同じ区間の反対側の地点に付け替える
+  setPoints(pts.map(({ out, ...p }, i) => ({ ...p, ...(track && p.at != null && { at: last - p.at }), ...(pts[i + 1]?.out && { out: true }) })));
+  if (track) track = track.toReversed();
+  reroute();
+};
+
 $("clear").onclick = () => {
   checkpoint();
   start = goal = null;
@@ -1053,7 +1067,7 @@ async function send() {
   if (!text || busy) return;
   busy = true;
   $("send").disabled = true;
-  $("base").disabled = true;
+  $("base").disabled = $("reverse").disabled = true;
   $("msg").value = "";
   bubble("user", text);
   history.push({ role: "user", content: text });
