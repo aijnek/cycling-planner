@@ -21,12 +21,13 @@
   #results { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 2px; }
   #results button { width: 100%; text-align: left; border: 0; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
   #results li.note { color: var(--muted); font-size: 12.5px; padding: 3px 6px; }
-  ol#wps { list-style: none; margin: 0; padding: 0; }
-  ol#wps li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
-  ol#wps .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ol#wps, ul#nogos { list-style: none; margin: 0; padding: 0; }
+  ol#wps li, ul#nogos li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  ol#wps .name, ul#nogos .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
   .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; } .pt.nogo { background: #fff; color: #cf222e; border-color: #cf222e; font-size: 15px; }
+  .leaflet-marker-icon .pt.nogo { transform: scale(.75); } /* 重なった経由地のマーカーを隠さない大きさにする */
   button, select, textarea { font: inherit; color: inherit; }
   button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
   button:hover:not(:disabled) { background: var(--bg); }
@@ -55,8 +56,8 @@
   .b.error { align-self: flex-start; color: #b42318; background: #fef3f2; }
   .b.sources { align-self: flex-start; font-size: 12.5px; padding: 0 2px; display: grid; gap: 2px; }
   .b.sources a { color: var(--route); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #pins, #nogos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-  #pins span, #nogos span { display: inline-flex; align-items: center; background: var(--bg); border-radius: 6px; padding: 1px 2px 1px 8px; font-size: 12.5px; }
+  #pins { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  #pins span { display: inline-flex; align-items: center; background: var(--bg); border-radius: 6px; padding: 1px 2px 1px 8px; font-size: 12.5px; }
   #compose { display: flex; gap: 6px; }
   textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
   #send { background: var(--route); color: #fff; border-color: var(--route); }
@@ -84,7 +85,7 @@
       </form>
       <ul id="results" aria-live="polite"></ul>
       <ol id="wps"></ol>
-      <div id="nogos"></div>
+      <ul id="nogos"></ul>
       <p class="hint" id="wphint">地図をダブルクリックするか場所を検索して、スタート・経由地・ゴールを置きます。マーカーやルートの線はドラッグで動かせます。ルートの線をドラッグすると、つかんだ場所は通行禁止（×印）になります。</p>
     </section>
     <section>
@@ -243,7 +244,8 @@ function draw() {
   }
   nogos.forEach((p, i) => {
     L.circle([p.lat, p.lon], { radius: NOGO_RADIUS_M, color: "#cf222e", weight: 1, interactive: false }).addTo(markers);
-    L.marker([p.lat, p.lon], { icon: icon("×", "nogo"), title: "通行禁止" }).addTo(markers)
+    // 近くの経由地のマーカーに隠れないよう、常に手前に出す
+    L.marker([p.lat, p.lon], { icon: icon("×", "nogo"), title: `通行禁止${i + 1}`, zIndexOffset: 1000 }).addTo(markers)
       .bindPopup(() => menu([["通行禁止を外す", () => removeNogo(i)]]));
   });
   pins.forEach((p, i) => {
@@ -263,10 +265,10 @@ function drawSide() {
   }));
   $("wphint").hidden = Boolean(start && goal);
   $("nogos").replaceChildren(...nogos.map((_, i) => {
-    const chip = document.createElement("span");
-    chip.innerHTML = `通行禁止${i + 1}<button class="x" aria-label="通行禁止${i + 1}を外す">×</button>`;
-    chip.querySelector("button").onclick = () => removeNogo(i);
-    return chip;
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="pt nogo">×</span><span class="name">通行禁止${i + 1}</span><button class="x" aria-label="通行禁止${i + 1}を外す">×</button>`;
+    li.querySelector("button").onclick = () => removeNogo(i);
+    return li;
   }));
   $("undo").disabled = !undoStack.length;
 
@@ -363,6 +365,7 @@ async function reroute() {
     if (seq !== routeSeq) return;
     if (!r.ok) throw new Error(j.error);
     route = j;
+    nogos = j.nogos; // 地点に近すぎる通行禁止はサーバーが外す
     setStatus(j.stats.no_go_areas_ignored ? NOGO_NOTE : "");
   } catch (e) {
     if (seq !== routeSeq) return;
@@ -577,8 +580,8 @@ async function send() {
       start = vias.shift();
       goal = vias.pop();
       Object.assign(prefs, ev.prefs);
-      nogos = ev.nogos;
       route = ev.route;
+      nogos = route.nogos;
       setStatus(route.stats.no_go_areas_ignored ? NOGO_NOTE : "");
       draw();
       map.fitBounds(route.coords.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
