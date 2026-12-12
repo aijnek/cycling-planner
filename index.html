@@ -26,7 +26,7 @@
   ol#wps .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
   .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
-  .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; }
+  .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; } .pt.nogo { background: #fff; color: #cf222e; border-color: #cf222e; font-size: 15px; }
   button, select, textarea { font: inherit; color: inherit; }
   button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
   button:hover:not(:disabled) { background: var(--bg); }
@@ -55,8 +55,8 @@
   .b.error { align-self: flex-start; color: #b42318; background: #fef3f2; }
   .b.sources { align-self: flex-start; font-size: 12.5px; padding: 0 2px; display: grid; gap: 2px; }
   .b.sources a { color: var(--route); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #pins { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-  #pins span { display: inline-flex; align-items: center; background: var(--bg); border-radius: 6px; padding: 1px 2px 1px 8px; font-size: 12.5px; }
+  #pins, #nogos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  #pins span, #nogos span { display: inline-flex; align-items: center; background: var(--bg); border-radius: 6px; padding: 1px 2px 1px 8px; font-size: 12.5px; }
   #compose { display: flex; gap: 6px; }
   textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
   #send { background: var(--route); color: #fff; border-color: var(--route); }
@@ -84,7 +84,8 @@
       </form>
       <ul id="results" aria-live="polite"></ul>
       <ol id="wps"></ol>
-      <p class="hint" id="wphint">地図をダブルクリックするか場所を検索して、スタート・経由地・ゴールを置きます。マーカーやルートの線はドラッグで動かせます。</p>
+      <div id="nogos"></div>
+      <p class="hint" id="wphint">地図をダブルクリックするか場所を検索して、スタート・経由地・ゴールを置きます。マーカーやルートの線はドラッグで動かせます。ルートの線をドラッグすると、つかんだ場所は通行禁止（×印）になります。</p>
     </section>
     <section>
       <h2>ルートの条件</h2>
@@ -148,6 +149,9 @@ const markers = L.layerGroup().addTo(map);
 // 地点は {lat, lon, name?}。地図とAIの両方で S / 1, 2, ... / G / A, B, ... のラベルで呼ぶ
 let start = null, goal = null, vias = [];
 let pins = [];        // AIへの依頼で「ここ」と指すためのマーク {label, lat, lon, name?}
+let nogos = [];       // 通行禁止エリアの中心 {lat, lon}。半径はNOGO_RADIUS_M
+const NOGO_RADIUS_M = 50, NOGO_MAX = 20; // server.jsと同じ値
+const NOGO_NOTE = "通行禁止を避ける経路が見つからないため、通行禁止を無視して計算しました。";
 let route = null;     // {coords: [[lat, lon, ele]], stats}
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
@@ -163,20 +167,20 @@ const undoStack = [];
 
 // 地点や条件を変える直前に呼ぶ
 function checkpoint() {
-  undoStack.push({ start, goal, vias: [...vias], pins: [...pins], prefs: { ...prefs }, route: routePending ? null : route });
+  undoStack.push({ start, goal, vias: [...vias], pins: [...pins], nogos: [...nogos], prefs: { ...prefs }, route: routePending ? null : route });
   if (undoStack.length > 50) undoStack.shift();
 }
 
 function undo() {
   if (busy || !undoStack.length) return; // AIがルートを書き換えている間は戻さない
   const s = undoStack.pop();
-  ({ start, goal, vias, pins } = s);
+  ({ start, goal, vias, pins, nogos } = s);
   Object.assign(prefs, s.prefs);
   if (!s.route && start && goal) return reroute(); // ルートを控えていなかった状態は計算し直す
   routeSeq++; // 計算中の結果で上書きされないようにする
   routePending = false;
   route = s.route;
-  setStatus("");
+  setStatus(route?.stats.no_go_areas_ignored ? NOGO_NOTE : "");
   draw();
 }
 
@@ -237,6 +241,11 @@ function draw() {
     });
     m.bindPopup(() => menu([["この地点を削除", () => { checkpoint(); e.remove(); reroute(); }]]));
   }
+  nogos.forEach((p, i) => {
+    L.circle([p.lat, p.lon], { radius: NOGO_RADIUS_M, color: "#cf222e", weight: 1, interactive: false }).addTo(markers);
+    L.marker([p.lat, p.lon], { icon: icon("×", "nogo"), title: "通行禁止" }).addTo(markers)
+      .bindPopup(() => menu([["通行禁止を外す", () => removeNogo(i)]]));
+  });
   pins.forEach((p, i) => {
     L.marker([p.lat, p.lon], { icon: icon(p.label, "pin"), title: p.name ?? "" }).addTo(markers)
       .bindPopup(() => menu([["マークを外す", () => { checkpoint(); pins.splice(i, 1); draw(); }]]));
@@ -253,6 +262,12 @@ function drawSide() {
     return li;
   }));
   $("wphint").hidden = Boolean(start && goal);
+  $("nogos").replaceChildren(...nogos.map((_, i) => {
+    const chip = document.createElement("span");
+    chip.innerHTML = `通行禁止${i + 1}<button class="x" aria-label="通行禁止${i + 1}を外す">×</button>`;
+    chip.querySelector("button").onclick = () => removeNogo(i);
+    return chip;
+  }));
   $("undo").disabled = !undoStack.length;
 
   $("unpaved").checked = prefs.prefer_unpaved;
@@ -342,13 +357,13 @@ async function reroute() {
     const r = await fetch("/api/route", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ waypoints: [start, ...vias, goal], prefs }),
+      body: JSON.stringify({ waypoints: [start, ...vias, goal], prefs, nogos }),
     });
     const j = await r.json();
     if (seq !== routeSeq) return;
     if (!r.ok) throw new Error(j.error);
     route = j;
-    setStatus("");
+    setStatus(j.stats.no_go_areas_ignored ? NOGO_NOTE : "");
   } catch (e) {
     if (seq !== routeSeq) return;
     route = null;
@@ -369,10 +384,31 @@ function nearestIndex(p, from = 0, coords = route.coords) {
   return best;
 }
 
-// 経由地pを、いまのルート上でnearに最も近い位置の順番に入れる。ルートが未計算なら末尾に足す
-// defer: 同じ道を往復するルートでは挿入位置がずれることがある。それが問題になったら区間ごとに経路を取得して判定する
-function addVia(p, near = p) {
+function removeNogo(i) {
   checkpoint();
+  nogos.splice(i, 1);
+  reroute();
+}
+
+// ルートの線の上で、pに最も近い位置
+function closestOnRoute(p) {
+  const i = nearestIndex(p);
+  const px = (c) => map.latLngToLayerPoint([c[0], c[1]]);
+  const at = map.latLngToLayerPoint([p.lat, p.lon]);
+  const near = [i - 1, i]
+    .filter((k) => k >= 0 && k + 1 < route.coords.length)
+    .map((k) => L.LineUtil.closestPointOnSegment(at, px(route.coords[k]), px(route.coords[k + 1])))
+    .sort((a, b) => a.distanceTo(at) - b.distanceTo(at))[0];
+  const ll = map.layerPointToLatLng(near);
+  return { lat: ll.lat, lon: ll.lng };
+}
+
+// 経由地pを、いまのルート上でnearに最も近い位置の順番に入れる。ルートが未計算なら末尾に足す
+// avoidを渡すと、その場所を通行禁止にする
+// defer: 同じ道を往復するルートでは挿入位置がずれることがある。それが問題になったら区間ごとに経路を取得して判定する
+function addVia(p, near = p, avoid) {
+  checkpoint();
+  if (avoid && nogos.length < NOGO_MAX) nogos.push(avoid);
   let n = vias.length;
   if (route) {
     const at = nearestIndex(near);
@@ -399,8 +435,9 @@ function startRouteDrag(e) {
     ghost.remove();
     map.dragging.enable();
     if (last.containerPoint.distanceTo(e.containerPoint) < 5) return; // 動かしていなければ何もしない
-    // 順番はつかんだ場所で決め、座標は離した場所にする
-    addVia({ lat: last.latlng.lat, lon: last.latlng.lng }, { lat: e.latlng.lat, lon: e.latlng.lng });
+    // 順番はつかんだ場所で決め、座標は離した場所にする。つかんだ場所は通行禁止にして、元の道に戻る経路を防ぐ
+    const grab = { lat: e.latlng.lat, lon: e.latlng.lng };
+    addVia({ lat: last.latlng.lat, lon: last.latlng.lng }, grab, closestOnRoute(grab));
   }, { once: true });
 }
 
@@ -433,6 +470,7 @@ $("clear").onclick = () => {
   start = goal = null;
   vias = [];
   pins = [];
+  nogos = [];
   Object.assign(prefs, DEFAULT_PREFS);
   reroute();
 };
@@ -539,8 +577,9 @@ async function send() {
       start = vias.shift();
       goal = vias.pop();
       Object.assign(prefs, ev.prefs);
+      nogos = ev.nogos;
       route = ev.route;
-      setStatus("");
+      setStatus(route.stats.no_go_areas_ignored ? NOGO_NOTE : "");
       draw();
       map.fitBounds(route.coords.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
     } else if (ev.type === "done") {
@@ -575,6 +614,7 @@ async function send() {
         points: entries().map((e) => ({ ...e.p, label: e.label })),
         prefs,
         pins,
+        nogos,
         stats: route?.stats ?? null,
       }),
     });
