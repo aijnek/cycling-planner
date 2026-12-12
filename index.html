@@ -55,7 +55,7 @@
   #undo svg, #redo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #redo svg { transform: scaleX(-1); }
   #profwrap { position: relative; }
-  #profile { display: block; width: 100%; height: var(--prof, 70px); max-height: 40vh; background: var(--bg); border-radius: 6px; cursor: crosshair; }
+  #profile { display: block; width: 100%; height: var(--prof, 70px); min-height: 70px; max-height: 40vh; background: var(--bg); border-radius: 6px; cursor: crosshair; }
   #profile-tip { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 4px; background: #f6f7f9d9; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
   #profile-tip:empty { display: none; }
   #status { color: var(--muted); font-size: 12.5px; margin: 0 0 0 auto; }
@@ -1174,7 +1174,8 @@ function splitter(el, key, target, x, sign, min, max) {
 }
 
 splitter($("wsplit"), "side", document.querySelector("aside"), true, 1, 240, () => innerWidth * 0.5);
-splitter($("hsplit"), "prof", $("profile"), false, -1, 40, () => innerHeight * 0.4);
+// 標高プロファイルを右のボタンの段より低くしてもルート情報の高さは変わらないので、初期値の70pxを下限にする
+splitter($("hsplit"), "prof", $("profile"), false, -1, 70, () => innerHeight * 0.4);
 
 draw();
 </script>
