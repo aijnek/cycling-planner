@@ -26,8 +26,9 @@
   ol#wps .name, ul#nogos .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
   .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
-  .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; } .pt.nogo { background: #fff; color: #cf222e; border-color: #cf222e; font-size: 15px; }
+  .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; } .pt.nogo { position: relative; background: #fff; color: #cf222e; border-color: #cf222e; font-size: 15px; }
   .leaflet-marker-icon .pt.nogo { transform: scale(.75); } /* 重なった経由地のマーカーを隠さない大きさにする */
+  .pt.nogo b { position: absolute; left: 70%; bottom: 70%; padding: 0 6px; border-radius: 10px; background: #cf222e; color: #fff; font-size: 16px; line-height: 20px; box-shadow: 0 0 0 2px #fff; } /* 一覧の「通行禁止N」と同じ番号 */
   button, select, textarea { font: inherit; color: inherit; }
   button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
   button:hover:not(:disabled) { background: var(--bg); }
@@ -245,7 +246,7 @@ function draw() {
   nogos.forEach((p, i) => {
     L.circle([p.lat, p.lon], { radius: NOGO_RADIUS_M, color: "#cf222e", weight: 1, interactive: false }).addTo(markers);
     // 近くの経由地のマーカーに隠れないよう、常に手前に出す
-    L.marker([p.lat, p.lon], { icon: icon("×", "nogo"), title: `通行禁止${i + 1}`, zIndexOffset: 1000 }).addTo(markers)
+    L.marker([p.lat, p.lon], { icon: icon(`×<b>${i + 1}</b>`, "nogo"), title: `通行禁止${i + 1}`, zIndexOffset: 1000 }).addTo(markers)
       .bindPopup(() => menu([["通行禁止を外す", () => removeNogo(i)]]));
   });
   pins.forEach((p, i) => {
