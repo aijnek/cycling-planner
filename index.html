@@ -99,10 +99,10 @@
   .split:hover, .split:focus-visible, .split.on { background: #4c3fe04d; }
   #wsplit { top: 0; bottom: 0; right: -6px; width: 6px; cursor: col-resize; }
   #hsplit { left: 0; right: 0; top: 0; height: 6px; cursor: row-resize; }
-  #tabs { display: none; }
+  #tabs, #msplit { display: none; }
   /* 狭い画面では地図の下を地点・ルート情報・AIのタブで切り替え、選んだ1つに残りの高さを全部使う */
   @media (max-width: 760px) {
-    body { grid-template-columns: 1fr; grid-template-rows: 42% auto minmax(0, 1fr); }
+    body { grid-template-columns: 1fr; grid-template-rows: min(var(--map, 42%), 70%) auto minmax(0, 1fr); }
     #map { grid-area: 1 / 1; }
     #tabs { grid-area: 2 / 1; display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fff; }
     #tabs button { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; padding: 8px 0; color: var(--muted); }
@@ -112,6 +112,9 @@
     #top { flex: 1; }
     #profile { height: 70px; }
     .split { display: none; }
+    /* 地図とタブの境目。指でつかめる高さにして、つまみを見せる */
+    #msplit { display: block; position: relative; grid-area: 2 / 1; align-self: start; height: 16px; margin-top: -8px; cursor: row-resize; }
+    #msplit::after { content: ""; position: absolute; inset: 6px calc(50% - 18px); border-radius: 2px; background: #98a2b3; }
     body[data-tab=info] aside, body:not([data-tab=points]) #top, body:not([data-tab=chat]) #chat { display: none; }
     /* ルート情報のタブを開いていない間も、計算中やエラーの表示だけは地図の左下 (地図の出典の上) に出す */
     body:not([data-tab=info]) #info { grid-area: 1 / 1; place-self: end start; z-index: 1001; display: block; overflow: visible; margin: 0 6px 22px; padding: 0; background: none; pointer-events: none; }
@@ -160,6 +163,7 @@
   <button role="tab" data-tab="info" aria-controls="info" aria-selected="false">ルート情報</button>
   <button role="tab" data-tab="chat" aria-controls="chat" aria-selected="false">AI</button>
 </div>
+<div id="msplit" class="split" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="地図の高さ"></div>
 <section id="info" aria-label="ルート情報">
   <div id="hsplit" class="split" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="ルート情報の高さ"></div>
   <div id="summary">
@@ -1144,7 +1148,7 @@ $("msg").addEventListener("keydown", (e) => {
 
 // ---- 幅と高さの調整 ----
 
-// 境目をドラッグするか矢印キーで変えた寸法 {side: サイドパネルの幅, prof: 標高プロファイルの高さ} (px)。ダブルクリックで初期値に戻す
+// 境目をドラッグするか矢印キーで変えた寸法 {side: サイドパネルの幅, prof: 標高プロファイルの高さ, map: 狭い画面での地図の高さ} (px)。ダブルクリックで初期値に戻す
 const sizes = (() => { try { return JSON.parse(localStorage.getItem("cycling-planner-sizes")) ?? {}; } catch { return {}; } })();
 
 // el: 境目, key: sizesのキー, target: 寸法を変える要素, x: 横方向ならtrue, sign: カーソルが右/下へ動いたとき広げるなら1
@@ -1180,6 +1184,7 @@ function splitter(el, key, target, x, sign, min, max) {
 splitter($("wsplit"), "side", document.querySelector("aside"), true, 1, 240, () => innerWidth * 0.5);
 // 標高プロファイルを右のボタンの段より低くしてもルート情報の高さは変わらないので、初期値の70pxを下限にする
 splitter($("hsplit"), "prof", $("profile"), false, -1, 70, () => innerHeight * 0.4);
+splitter($("msplit"), "map", $("map"), false, 1, 120, () => innerHeight * 0.7);
 
 draw();
 </script>
