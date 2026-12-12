@@ -10,8 +10,8 @@
   :root { --line: #e2e4e8; --muted: #667085; --ink: #1d2433; --route: #4c3fe0; --bg: #f6f7f9; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { display: grid; grid-template-columns: 380px 1fr; font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif; color: var(--ink); }
-  aside { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: #fff; }
+  body { display: grid; grid-template-columns: 380px 1fr; grid-template-rows: minmax(0, 1fr) auto; font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif; color: var(--ink); }
+  aside { grid-row: 1 / 3; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: #fff; }
   #top { overflow-y: auto; flex: 0 1 auto; }
   section { padding: 12px 16px; border-bottom: 1px solid var(--line); }
   h1 { font-size: 15px; margin: 0; }
@@ -42,18 +42,24 @@
   button:disabled { opacity: .45; cursor: default; }
   button.x { border: 0; padding: 0 6px; color: var(--muted); font-size: 16px; line-height: 1; }
   .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
-  dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 8px; }
+  /* ルート情報は地図の下に横長に置き、サイドパネルの高さを地点とAIとのやりとりに使う */
+  #info { grid-area: 2 / 2; display: grid; gap: 8px; min-width: 0; padding: 10px 16px; border-bottom: 0; border-top: 1px solid var(--line); background: #fff; }
+  #summary { display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: flex-end; }
+  dl { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; white-space: nowrap; }
+  #detail { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+  #profwrap { flex: 1 1 240px; }
+  #actions { flex: 0 1 320px; }
   dt { font-size: 11.5px; color: var(--muted); } dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   #undo, #redo { display: grid; place-items: center; width: 32px; height: 30px; padding: 0; }
   #undo svg, #redo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #redo svg { transform: scaleX(-1); }
   #profwrap { position: relative; }
-  #profile { display: block; width: 100%; height: 56px; background: var(--bg); border-radius: 6px; cursor: crosshair; }
+  #profile { display: block; width: 100%; height: 70px; background: var(--bg); border-radius: 6px; cursor: crosshair; }
   #profile-tip { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 4px; background: #f6f7f9d9; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
   #profile-tip:empty { display: none; }
-  #status { color: var(--muted); font-size: 12.5px; min-height: 1.5em; margin: 4px 0 0; }
+  #status { color: var(--muted); font-size: 12.5px; margin: 0 0 0 auto; }
   #status.err { color: #b42318; }
-  #chat { flex: 1 0 230px; display: flex; flex-direction: column; min-height: 0; padding: 12px 16px; }
+  #chat { flex: 1 0 50%; display: flex; flex-direction: column; min-height: 0; padding: 12px 16px; }
   #log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
   .b { padding: 7px 10px; border-radius: 10px; white-space: pre-wrap; max-width: 92%; overflow-wrap: anywhere; }
   .b.user { align-self: flex-end; background: var(--route); color: #fff; }
@@ -72,7 +78,7 @@
   #clear:hover { background: #fef3f2; }
   #send:hover:not(:disabled) { background: #3d31c4; }
   :focus-visible { outline: 2px solid var(--route); outline-offset: 1px; }
-  #map { height: 100%; }
+  #map { grid-area: 1 / 2; min-height: 0; }
   .route-hit { cursor: grab; }
   #map.placing { cursor: none; } /* 次に置く地点のマーカーをカーソルの代わりに見せる */
   .leaflet-marker-draggable { cursor: grab; }
@@ -84,7 +90,7 @@
   #fit svg { vertical-align: middle; }
   .menu { display: grid; gap: 4px; }
   .menu button { text-align: left; }
-  @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 45% 55%; } aside { order: 2; border-right: 0; border-top: 1px solid var(--line); } }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 40% auto minmax(0, 1fr); } #map, #info { grid-column: 1; } aside { grid-row: 3; border-right: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
 <body>
@@ -109,32 +115,6 @@
       <h2>ルートの条件</h2>
       <p class="hint" id="prefnote"></p>
     </section>
-    <section>
-      <h2>ルート情報</h2>
-      <dl>
-        <div><dt>距離</dt><dd id="s-dist">-</dd></div>
-        <div><dt>獲得標高</dt><dd id="s-asc">-</dd></div>
-        <div><dt>トンネル</dt><dd id="s-tun">-</dd></div>
-        <div><dt>未舗装</dt><dd id="s-unp">-</dd></div>
-        <div><dt>幹線道路</dt><dd id="s-busy">-</dd></div>
-        <div><dt>標高</dt><dd id="s-ele">-</dd></div>
-      </dl>
-      <div id="profwrap">
-        <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><path id="profile-path" fill="#4c3fe033" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
-        <span id="profile-tip"></span>
-      </div>
-      <p class="hint" id="trackhint" hidden>取り込んだルートは、動かした場所の前後だけを計算し直します。<span id="unknownnote"></span></p>
-      <p id="status" role="status"></p>
-      <div class="row" style="gap: 6px; margin-bottom: 6px">
-        <button id="undo" disabled aria-label="元に戻す" title="元に戻す (⌘Z / Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5"/><path d="M4 10h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
-        <button id="redo" disabled aria-label="やり直す" title="やり直す (⇧⌘Z / Ctrl+Shift+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5"/><path d="M4 10h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
-      </div>
-      <div class="row" style="gap: 6px">
-        <button id="base" disabled title="いまのルートを基準にして、以後は動かした場所の前後だけを計算し直します">ベースとして保存</button>
-        <button id="gpx" disabled>GPXを保存</button>
-        <button id="clear">クリア</button>
-      </div>
-    </section>
   </div>
   <div id="chat">
     <h2>AIにルート調整を依頼</h2>
@@ -147,6 +127,37 @@
   </div>
 </aside>
 <div id="map"></div>
+<section id="info" aria-label="ルート情報">
+  <div id="summary">
+    <dl>
+      <div><dt>距離</dt><dd id="s-dist">-</dd></div>
+      <div><dt>獲得標高</dt><dd id="s-asc">-</dd></div>
+      <div><dt>トンネル</dt><dd id="s-tun">-</dd></div>
+      <div><dt>未舗装</dt><dd id="s-unp">-</dd></div>
+      <div><dt>幹線道路</dt><dd id="s-busy">-</dd></div>
+      <div><dt>標高</dt><dd id="s-ele">-</dd></div>
+    </dl>
+    <p id="status" role="status"></p>
+  </div>
+  <p class="hint" id="trackhint" hidden>取り込んだルートは、動かした場所の前後だけを計算し直します。<span id="unknownnote"></span></p>
+  <div id="detail">
+    <div id="profwrap">
+      <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><path id="profile-path" fill="#4c3fe033" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
+      <span id="profile-tip"></span>
+    </div>
+    <div id="actions">
+      <div class="row" style="gap: 6px; margin-bottom: 6px">
+        <button id="undo" disabled aria-label="元に戻す" title="元に戻す (⌘Z / Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5"/><path d="M4 10h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
+        <button id="redo" disabled aria-label="やり直す" title="やり直す (⇧⌘Z / Ctrl+Shift+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5"/><path d="M4 10h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
+      </div>
+      <div class="row" style="gap: 6px">
+        <button id="base" disabled title="いまのルートを基準にして、以後は動かした場所の前後だけを計算し直します">ベースとして保存</button>
+        <button id="gpx" disabled>GPXを保存</button>
+        <button id="clear">クリア</button>
+      </div>
+    </div>
+  </div>
+</section>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -165,6 +176,8 @@ const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z
 });
 L.control.layers({ "地図": street, "航空写真": photo }, null, { collapsed: false }).addTo(map);
 map.attributionControl.addAttribution('routing: <a href="https://brouter.de">BRouter</a>');
+// 下のルート情報の高さが変わると地図の高さも変わるので、Leafletに伝える
+new ResizeObserver(() => map.invalidateSize()).observe($("map"));
 const lines = L.layerGroup().addTo(map);
 const markers = L.layerGroup().addTo(map);
 
