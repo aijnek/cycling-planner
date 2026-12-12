@@ -334,6 +334,7 @@ function draw() {
   start = withPlaceName(start);
   goal = withPlaceName(goal);
   lines.clearLayers();
+  arrows = null;
   markers.clearLayers();
   grip.remove();
   placeGhost.setIcon(start ? icon("G", "goal") : icon("S", "start"));
@@ -342,7 +343,10 @@ function draw() {
     const ll = route.coords.map(([lat, lon]) => [lat, lon]);
     // 計算し直している間は、前のルートを薄くする
     const casing = L.polyline(ll, { color: "#fff", weight: 8, opacity: routePending ? 0.4 : 0.9, interactive: false }).addTo(lines);
+    // 矢印は白い縁取りごと線の下に置き、線からはみ出た部分だけを見せる。計算し直している間は出さない
+    if (!routePending) arrows = L.polygon([], { color: "#fff", weight: 2, fillColor: "#4c3fe0", fillOpacity: 1, interactive: false }).addTo(lines);
     const line = L.polyline(ll, { color: "#4c3fe0", weight: 4, opacity: routePending ? 0.35 : 1, interactive: false }).addTo(lines);
+    updateArrows();
     const thicken = (by) => { casing.setStyle({ weight: 8 + by }); line.setStyle({ weight: 4 + by }); };
     // 見えない太い線でドラッグを受ける。カーソルを載せている間は線を太くし、つかめる場所に丸印を出す
     L.polyline(ll, { opacity: 0, weight: 22, className: "route-hit" }).addTo(lines)
@@ -377,6 +381,47 @@ function draw() {
   });
   drawSide();
 }
+
+// ---- 進行方向の矢印 ----
+
+const ARROW_GAP = 110, ARROW_LEN = 12, ARROW_HALF = 6; // 矢印の間隔と大きさ (px)
+let arrows = null; // 表示中のルートの矢印
+
+// ルートの線に沿って、画面上で一定の間隔に矢印を置く。向きは線の点の並びから決めるので、ルートを逆順にすると矢印も逆を向く
+function updateArrows() {
+  if (!arrows) return;
+  const c = route.coords, px = c.map(([lat, lon]) => map.project([lat, lon]));
+  // 同じ道を往復する区間では、行きと帰りの矢印が重ならないように進行方向の左へ寄せる
+  // defer: 点の座標が一致する往復だけを見分ける。取り込んだGPXの往復で矢印の重なりが問題になったら、距離で判定する
+  const key = (a, b) => `${a[0]},${a[1]},${b[0]},${b[1]}`;
+  const segs = new Set(c.slice(1).map((b, i) => key(c[i], b)));
+  const rings = [];
+  let d = 0, next = ARROW_GAP / 2, tail = null, side = 0;
+  for (let i = 1; i < px.length; i++) {
+    const len = px[i - 1].distanceTo(px[i]);
+    while (len && next <= d + len) {
+      const p = px[i - 1].add(px[i].subtract(px[i - 1]).multiplyBy((next - d) / len));
+      if (!tail) {
+        tail = p;
+        side = segs.has(key(c[i], c[i - 1])) ? ARROW_HALF : 0;
+        next += ARROW_LEN;
+        continue;
+      }
+      const v = p.subtract(tail), m = Math.hypot(v.x, v.y);
+      // 折り返しのような急な曲がり角では向きが定まらないので置かない
+      if (m > ARROW_LEN * 0.7) {
+        const n = L.point(v.y, -v.x).divideBy(m); // 進行方向の左
+        const at = (q, w) => map.unproject(q.add(n.multiplyBy(w + side)));
+        rings.push([at(p, 0), at(tail, ARROW_HALF), at(tail, -ARROW_HALF)]);
+      }
+      tail = null;
+      next += ARROW_GAP - ARROW_LEN;
+    }
+    d += len;
+  }
+  arrows.setLatLngs(rings);
+}
+map.on("zoomend", updateArrows);
 
 let wpsKey = ""; // 一覧に表示中の内容
 const currentWpsKey = () => JSON.stringify(entries().map((e) => [e.label, e.p.lat, e.p.lon, e.p.name]));
