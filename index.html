@@ -11,8 +11,8 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   /* サイドパネルは狭いウィンドウでは縮め、地図とルート情報の幅を残す */
-  body { display: grid; grid-template-columns: clamp(280px, 30vw, 380px) 1fr; grid-template-rows: minmax(0, 1fr) auto; font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif; color: var(--ink); }
-  aside { grid-row: 1 / 3; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: #fff; }
+  body { display: grid; grid-template-columns: min(var(--side, clamp(280px, 30vw, 380px)), 50vw) 1fr; grid-template-rows: minmax(0, 1fr) auto; font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif; color: var(--ink); }
+  aside { position: relative; grid-row: 1 / 3; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: #fff; }
   #top { overflow-y: auto; flex: 0 1 auto; }
   section { padding: 12px 16px; border-bottom: 1px solid var(--line); }
   h1 { font-size: 15px; margin: 0; }
@@ -44,7 +44,7 @@
   button.x { border: 0; padding: 0 6px; color: var(--muted); font-size: 16px; line-height: 1; }
   .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
   /* ルート情報は地図の下に横長に置き、サイドパネルの高さを地点とAIとのやりとりに使う */
-  #info { grid-area: 2 / 2; display: grid; gap: 8px; min-width: 0; padding: 10px 16px; border-bottom: 0; border-top: 1px solid var(--line); background: #fff; }
+  #info { position: relative; grid-area: 2 / 2; display: grid; gap: 8px; min-width: 0; padding: 10px 16px; border-bottom: 0; border-top: 1px solid var(--line); background: #fff; }
   #summary { display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: flex-end; }
   dl { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; white-space: nowrap; }
   #detail { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
@@ -55,7 +55,7 @@
   #undo svg, #redo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #redo svg { transform: scaleX(-1); }
   #profwrap { position: relative; }
-  #profile { display: block; width: 100%; height: 70px; background: var(--bg); border-radius: 6px; cursor: crosshair; }
+  #profile { display: block; width: 100%; height: var(--prof, 70px); max-height: 40vh; background: var(--bg); border-radius: 6px; cursor: crosshair; }
   #profile-tip { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 4px; background: #f6f7f9d9; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
   #profile-tip:empty { display: none; }
   #status { color: var(--muted); font-size: 12.5px; margin: 0 0 0 auto; }
@@ -94,6 +94,11 @@
   #fit svg { vertical-align: middle; }
   .menu { display: grid; gap: 4px; }
   .menu button { text-align: left; }
+  /* 幅と高さを変える境目。スクロールバーに重ならないよう、サイドパネルの境目は地図の側に出す。地図の操作ボタン (z-index 1000) より手前に置く */
+  .split { position: absolute; z-index: 1001; touch-action: none; }
+  .split:hover, .split:focus-visible, .split.on { background: #4c3fe04d; }
+  #wsplit { top: 0; bottom: 0; right: -6px; width: 6px; cursor: col-resize; }
+  #hsplit { left: 0; right: 0; top: 0; height: 6px; cursor: row-resize; }
   #tabs { display: none; }
   /* 狭い画面では地図の下を地点・ルート情報・AIのタブで切り替え、選んだ1つに残りの高さを全部使う */
   @media (max-width: 760px) {
@@ -105,6 +110,8 @@
     aside, #info { grid-area: 3 / 1; border: 0; }
     #info { align-content: start; overflow-y: auto; }
     #top { flex: 1; }
+    #profile { height: 70px; }
+    .split { display: none; }
     body[data-tab=info] aside, body:not([data-tab=info]) #info, body:not([data-tab=points]) #top, body:not([data-tab=chat]) #chat { display: none; }
   }
 </style>
@@ -141,6 +148,7 @@
       <button id="send">送信</button>
     </div>
   </div>
+  <div id="wsplit" class="split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="サイドパネルの幅"></div>
 </aside>
 <div id="map"></div>
 <div id="tabs" role="tablist">
@@ -149,6 +157,7 @@
   <button role="tab" data-tab="chat" aria-controls="chat" aria-selected="false">AI</button>
 </div>
 <section id="info" aria-label="ルート情報">
+  <div id="hsplit" class="split" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="ルート情報の高さ"></div>
   <div id="summary">
     <dl>
       <div><dt>距離</dt><dd id="s-dist">-</dd></div>
@@ -1128,6 +1137,44 @@ $("msg").addEventListener("keydown", (e) => {
     send();
   }
 });
+
+// ---- 幅と高さの調整 ----
+
+// 境目をドラッグするか矢印キーで変えた寸法 {side: サイドパネルの幅, prof: 標高プロファイルの高さ} (px)。ダブルクリックで初期値に戻す
+const sizes = (() => { try { return JSON.parse(localStorage.getItem("cycling-planner-sizes")) ?? {}; } catch { return {}; } })();
+
+// el: 境目, key: sizesのキー, target: 寸法を変える要素, x: 横方向ならtrue, sign: カーソルが右/下へ動いたとき広げるなら1
+function splitter(el, key, target, x, sign, min, max) {
+  const size = () => target.getBoundingClientRect()[x ? "width" : "height"];
+  const apply = () => {
+    if (sizes[key] > 0) document.body.style.setProperty(`--${key}`, `${sizes[key]}px`);
+    else document.body.style.removeProperty(`--${key}`);
+    try { localStorage.setItem("cycling-planner-sizes", JSON.stringify(sizes)); } catch {} // 保存できなくても、開いている間は使える
+    el.setAttribute("aria-valuemin", min);
+    el.setAttribute("aria-valuemax", Math.round(max()));
+    el.setAttribute("aria-valuenow", Math.round(size()));
+  };
+  const set = (px) => { sizes[key] = Math.round(Math.min(Math.max(px, min), max())); apply(); };
+  el.onpointerdown = (e) => {
+    const from = size(), at = x ? e.clientX : e.clientY;
+    e.preventDefault(); // ドラッグ中に文字が選択されないようにする
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("on");
+    el.onpointermove = (m) => set(from + sign * ((x ? m.clientX : m.clientY) - at));
+    el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; el.classList.remove("on"); };
+  };
+  el.ondblclick = () => { delete sizes[key]; apply(); };
+  el.onkeydown = (e) => {
+    const step = (x ? { ArrowLeft: -16, ArrowRight: 16 } : { ArrowUp: -16, ArrowDown: 16 })[e.key];
+    if (!step) return;
+    e.preventDefault();
+    set(size() + sign * step);
+  };
+  apply();
+}
+
+splitter($("wsplit"), "side", document.querySelector("aside"), true, 1, 240, () => innerWidth * 0.5);
+splitter($("hsplit"), "prof", $("profile"), false, -1, 40, () => innerHeight * 0.4);
 
 draw();
 </script>
