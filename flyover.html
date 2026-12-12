@@ -202,7 +202,9 @@ function render(snap = false) {
   const diff = ((target - camBearing + 540) % 360) - 180;
   camBearing = snap ? target : camBearing + diff * 0.06;
   const c = at(pos + view.ahead); // 少し先を画面の中心にして、自転車の位置を画面の下寄りにする
-  map.jumpTo({ center: [c[1], c[0]], zoom: view.zoom, pitch: view.pitch, bearing: camBearing });
+  // 下の操作パネルに自転車が隠れないよう、パネルの分だけ地図の中心を上にずらす
+  const padding = { top: 0, left: 0, right: 0, bottom: $("panel").offsetHeight + 12 };
+  map.jumpTo({ center: [c[1], c[0]], zoom: view.zoom, pitch: view.pitch, bearing: camBearing, padding });
   $("seek").value = Math.round((pos / total) * 1000);
   $("profile-cursor").setAttribute("x1", (pos / total) * 600);
   $("profile-cursor").setAttribute("x2", (pos / total) * 600);
