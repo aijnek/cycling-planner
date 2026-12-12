@@ -28,7 +28,8 @@
   ol#wps .name, ul#nogos .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ol#wps input.name { min-width: 0; border: 1px solid transparent; border-radius: 6px; padding: 1px 5px; margin: 0 -4px; background: none; font: inherit; color: inherit; }
   ol#wps input.name:hover, ol#wps input.name:focus { border-color: var(--line); }
-  ol#wps input.name::placeholder { color: inherit; opacity: 1; }
+  ol#wps input.name::placeholder { color: var(--muted); opacity: 1; } /* 名前のない地点の座標。入力済みの文字と見分けられる色にする */
+  ol#wps input.name:focus::placeholder { color: transparent; } /* 入力を始める前から空欄に見せる */
   .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
   .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; } .pt.nogo { position: relative; background: #fff; color: #cf222e; border-color: #cf222e; font-size: 15px; }
