@@ -105,8 +105,11 @@
         <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><path id="profile-path" fill="#4c3fe033" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
         <span id="profile-tip"></span>
       </div>
+      <p class="hint" id="trackhint" hidden>取り込んだルートは、動かした場所の前後だけを計算し直します。取り込んだままの区間の道路の情報は分からないため、トンネル・未舗装・幹線道路は表示しません。</p>
       <p id="status" role="status"></p>
       <div class="row" style="gap: 6px">
+        <button id="import">GPXを取り込む</button>
+        <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
         <button id="gpx" disabled>GPXを保存</button>
         <a class="btn" href="https://connect.garmin.com/modern/courses" target="_blank" rel="noopener" title="Garmin Connectのコース画面を開きます。「インポート」からGPXを取り込んでください">Garmin Connect</a>
         <button id="clear">クリア</button>
@@ -145,10 +148,11 @@ map.attributionControl.addAttribution('routing: <a href="https://brouter.de">BRo
 const lines = L.layerGroup().addTo(map);
 const markers = L.layerGroup().addTo(map);
 
-// 地点は {lat, lon, name?}。地図とAIの両方で S / 1, 2, ... / G / A, B, ... のラベルで呼ぶ
+// 地点は {lat, lon, name?, at?}。地図とAIの両方で S / 1, 2, ... / G / A, B, ... のラベルで呼ぶ
 let start = null, goal = null, vias = [];
 let pins = [];        // AIへの依頼で「ここ」と指すためのマーク {label, lat, lon, name?}
-let route = null;     // {coords: [[lat, lon, ele]], stats}
+let track = null;     // 取り込んだGPXの軌跡 [[lat, lon, ele]]。地点のatはこの配列の番号で、atのある地点が続く区間は軌跡をそのまま使う
+let route = null;     // {coords: [[lat, lon, ele]], stats, wpIndex?, waypoints?}
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
@@ -163,14 +167,14 @@ const undoStack = [];
 
 // 地点や条件を変える直前に呼ぶ
 function checkpoint() {
-  undoStack.push({ start, goal, vias: [...vias], pins: [...pins], prefs: { ...prefs }, route: routePending ? null : route });
+  undoStack.push({ start, goal, vias: [...vias], pins: [...pins], prefs: { ...prefs }, track, route: routePending ? null : route });
   if (undoStack.length > 50) undoStack.shift();
 }
 
 function undo() {
   if (busy || !undoStack.length) return; // AIがルートを書き換えている間は戻さない
   const s = undoStack.pop();
-  ({ start, goal, vias, pins } = s);
+  ({ start, goal, vias, pins, track } = s);
   Object.assign(prefs, s.prefs);
   if (!s.route && start && goal) return reroute(); // ルートを控えていなかった状態は計算し直す
   routeSeq++; // 計算中の結果で上書きされないようにする
@@ -231,9 +235,7 @@ function draw() {
     const m = L.marker([e.p.lat, e.p.lon], { icon: icon(e.label, e.cls), draggable: true, title: e.p.name ?? "" }).addTo(markers);
     m.on("dragend", () => {
       const q = m.getLatLng();
-      checkpoint();
-      e.move({ lat: q.lat, lon: q.lng });
-      reroute();
+      movePoint(e, { lat: q.lat, lon: q.lng });
     });
     m.bindPopup(() => menu([["この地点を削除", () => { checkpoint(); e.remove(); reroute(); }]]));
   }
@@ -263,10 +265,12 @@ function drawSide() {
 
   const s = route?.stats;
   $("s-dist").textContent = s ? `${s.distance_km} km` : "-";
-  $("s-asc").textContent = s ? `${fmt(s.ascent_m)} m` : "-";
-  $("s-tun").textContent = s ? (s.tunnels.length ? `${s.tunnels.length}か所 ${fmt(s.tunnel_m)} m` : "なし") : "-";
-  $("s-unp").textContent = s ? `${s.unpaved_km} km` : "-";
-  $("s-busy").textContent = s ? `${s.busy_road_km} km` : "-";
+  $("s-asc").textContent = s && s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-";
+  const roads = s && !s.imported_km; // 取り込んだままの区間があると、道路の種類は全体を集計できない
+  $("trackhint").hidden = !s?.imported_km;
+  $("s-tun").textContent = roads ? (s.tunnels.length ? `${s.tunnels.length}か所 ${fmt(s.tunnel_m)} m` : "なし") : "-";
+  $("s-unp").textContent = roads ? `${s.unpaved_km} km` : "-";
+  $("s-busy").textContent = roads ? `${s.busy_road_km} km` : "-";
   $("gpx").disabled = !route;
   drawProfile();
 
@@ -342,12 +346,13 @@ async function reroute() {
     const r = await fetch("/api/route", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ waypoints: [start, ...vias, goal], prefs }),
+      body: JSON.stringify({ waypoints: [start, ...vias, goal], prefs, track: usedTrack() }),
     });
     const j = await r.json();
     if (seq !== routeSeq) return;
     if (!r.ok) throw new Error(j.error);
     route = j;
+    if (j.waypoints) setPoints(j.waypoints); // 取り込んだルートとの接続点はサーバーが調整する
     setStatus("");
   } catch (e) {
     if (seq !== routeSeq) return;
@@ -369,6 +374,53 @@ function nearestIndex(p, from = 0, coords = route.coords) {
   return best;
 }
 
+// ---- 取り込んだルートの部分的な変更 ----
+
+const usedTrack = () => (entries().some((e) => e.p.at != null) ? track : null);
+
+function setPoints(pts) {
+  start = pts[0];
+  goal = pts.at(-1);
+  vias = pts.slice(1, -1);
+}
+
+// ptsのi番目の地点を、軌跡のat番目にあたる場所からpへ動かす。軌跡のままの区間が隣にあれば、
+// 動かした距離と同じだけ (最低300m) 離れた軌跡上に接続点を足し、その外側は軌跡を保つ。
+// pが軌跡からsnap(m)以内なら軌跡上に置くだけにする
+function bendTrack(pts, i, p, at, snap) {
+  const lo = pts.slice(0, i).findLast((q) => q.at != null)?.at ?? -1;
+  const hi = pts.slice(i + 1).find((q) => q.at != null)?.at ?? track.length;
+  if (hi - lo > 1) {
+    const k = nearestIndex(p, lo + 1, track.slice(0, hi));
+    if (map.distance(track[k], p) <= snap) {
+      return pts.with(i, { ...pts[i], lat: track[k][0], lon: track[k][1], at: k });
+    }
+  }
+  const reach = Math.max(300, map.distance(track[at], p));
+  const joint = (dir, end) => {
+    let k = at;
+    for (let d = 0; k !== end && d < reach; k += dir) d += map.distance(track[k], track[k + dir]);
+    return k === end ? [] : [{ lat: track[k][0], lon: track[k][1], at: k, name: "元のルートとの接続点" }];
+  };
+  const before = pts[i - 1]?.at < at ? joint(-1, pts[i - 1].at) : [];
+  const after = pts[i + 1]?.at > at ? joint(1, pts[i + 1].at) : [];
+  return pts.toSpliced(i, 1, ...before, p, ...after);
+}
+
+// 地点eをqへ動かす
+function movePoint(e, q) {
+  checkpoint();
+  if (e.p.at != null && start && goal) {
+    const pts = [start, ...vias, goal];
+    // 軌跡に沿って動かせるように、線の近く (12px) で離したら軌跡上に置く
+    const px = map.distance(map.containerPointToLatLng([0, 0]), map.containerPointToLatLng([0, 12]));
+    setPoints(bendTrack(pts, pts.indexOf(e.p), q, e.p.at, Math.max(30, px)));
+  } else {
+    e.move(q);
+  }
+  reroute();
+}
+
 // 経由地pを、いまのルート上でnearに最も近い位置の順番に入れる。ルートが未計算なら末尾に足す
 // defer: 同じ道を往復するルートでは挿入位置がずれることがある。それが問題になったら区間ごとに経路を取得して判定する
 function addVia(p, near = p) {
@@ -378,12 +430,15 @@ function addVia(p, near = p) {
     const at = nearestIndex(near);
     let from = 0;
     n = 0;
-    for (const v of vias) {
-      from = nearestIndex(v, from);
+    for (const [i, v] of vias.entries()) {
+      from = (!routePending && route.wpIndex?.[i + 1]) || nearestIndex(v, from);
       if (from <= at) n++;
     }
   }
-  vias.splice(n, 0, p);
+  const pts = [start, ...vias, goal];
+  const [a, b] = [pts[n]?.at, pts[n + 1]?.at];
+  if (a < b) setPoints(bendTrack(pts.toSpliced(n + 1, 0, p), n + 1, p, nearestIndex(near, a, track.slice(0, b + 1)), 30));
+  else vias.splice(n, 0, p);
   reroute();
 }
 
@@ -404,13 +459,22 @@ function startRouteDrag(e) {
   }, { once: true });
 }
 
+function setEnd(cls, p) {
+  const e = entries().find((x) => x.cls === cls);
+  if (e) return movePoint(e, p);
+  checkpoint();
+  if (cls === "start") start = p;
+  else goal = p;
+  reroute();
+}
+
 // 地図のダブルクリックと検索結果の両方から開く、地点の使い道を選ぶメニュー
 function openMenu(latlng, name) {
   const p = { lat: latlng.lat, lon: latlng.lng, ...(name && { name }) };
   const actions = [
-    [start ? "スタートをここに変更" : "スタートにする", () => { checkpoint(); start = p; reroute(); }],
+    [start ? "スタートをここに変更" : "スタートにする", () => setEnd("start", p)],
     ["経由地に追加", () => addVia(p)],
-    [goal ? "ゴールをここに変更" : "ゴールにする", () => { checkpoint(); goal = p; reroute(); }],
+    [goal ? "ゴールをここに変更" : "ゴールにする", () => setEnd("goal", p)],
   ];
   if (pins.length < 10) {
     actions.push(["AIに伝える地点としてマーク", () => {
@@ -433,6 +497,7 @@ $("clear").onclick = () => {
   start = goal = null;
   vias = [];
   pins = [];
+  track = null;
   Object.assign(prefs, DEFAULT_PREFS);
   reroute();
 };
@@ -479,6 +544,61 @@ $("search").onsubmit = async (e) => {
 };
 
 // ---- GPX ----
+
+// GPXから座標を取り出す。トラックがなければルート (rte) を使う
+function readGpx(text) {
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  if (doc.querySelector("parsererror")) throw new Error("GPXファイルとして読み取れませんでした。");
+  const read = (tag) => [...doc.getElementsByTagNameNS("*", tag)].map((el) => {
+    const num = (s) => (s?.trim() ? Number(s) : NaN);
+    const [lat, lon] = [num(el.getAttribute("lat")), num(el.getAttribute("lon"))];
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Error("GPXファイルに不正な座標があります。");
+    const ele = num(el.getElementsByTagNameNS("*", "ele")[0]?.textContent);
+    return [+lat.toFixed(6), +lon.toFixed(6), Number.isFinite(ele) ? +ele.toFixed(1) : null];
+  });
+  const trk = read("trkpt");
+  const pts = trk.length ? trk : read("rtept");
+  if (pts.length < 2) throw new Error("GPXファイルにルートがありません。");
+  return { pts, sparse: !trk.length && pts.length <= 40 };
+}
+
+$("import").onclick = () => $("gpxfile").click();
+
+$("gpxfile").onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    let { pts, sparse } = readGpx(await file.text());
+    // 長い直線の途中でも変更の端を置けるように、50mを超える間隔は点で埋める
+    if (!sparse) {
+      pts = pts.flatMap((c, i) => {
+        const prev = pts[i - 1];
+        const n = prev ? Math.ceil(map.distance(prev, c) / 50) : 1;
+        const at = (k, t) => (prev[k] == null || c[k] == null ? null : +(prev[k] + (c[k] - prev[k]) * t).toFixed(6));
+        return n < 2 ? [c] : [...Array.from({ length: n - 1 }, (_, j) => [0, 1, 2].map((k) => at(k, (j + 1) / n))), c];
+      });
+    }
+    // サーバーに送れる量 (15000点) に収まるまで、近すぎる点を間引く
+    for (let gap = 5; pts.length > 15000; gap *= 2) {
+      let last = pts[0];
+      pts = pts.filter((c, i) => {
+        const keep = !i || i === pts.length - 1 || map.distance(last, c) >= gap;
+        if (keep) last = c;
+        return keep;
+      });
+    }
+    checkpoint();
+    // 点の少ないルート (rte) は曲がり角だけの一覧なので、経由地として道をつなぐ
+    track = sparse ? null : pts;
+    const point = (at) => ({ lat: pts[at][0], lon: pts[at][1], ...(!sparse && { at }) });
+    setPoints(sparse ? pts.map((_, i) => point(i)) : [point(0), point(pts.length - 1)]);
+    map.fitBounds(pts.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+    reroute();
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+  e.target.value = ""; // 同じファイルをもう一度選べるようにする
+};
 
 $("gpx").onclick = () => {
   const name = `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
@@ -575,6 +695,7 @@ async function send() {
         points: entries().map((e) => ({ ...e.p, label: e.label })),
         prefs,
         pins,
+        track: usedTrack(),
         stats: route?.stats ?? null,
       }),
     });
