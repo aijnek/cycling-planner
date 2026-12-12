@@ -17,8 +17,7 @@
   h1 { font-size: 15px; margin: 0; }
   h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
   #search { display: flex; gap: 6px; margin-bottom: 6px; }
-  #q, #routename { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
-  #rname { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; white-space: nowrap; }
+  #q { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
   #results { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 2px; }
   #results button { width: 100%; text-align: left; border: 0; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
   #results li.note { color: var(--muted); font-size: 12.5px; padding: 3px 6px; }
@@ -103,7 +102,6 @@
     </section>
     <section>
       <h2>ルート情報</h2>
-      <label id="rname">ルート名<input id="routename" type="text" maxlength="80" autocomplete="off"></label>
       <dl>
         <div><dt>距離</dt><dd id="s-dist">-</dd></div>
         <div><dt>獲得標高</dt><dd id="s-asc">-</dd></div>
@@ -178,7 +176,7 @@ let nogos = [];       // 通行禁止エリアの中心 {lat, lon}。半径はNO
 const NOGO_RADIUS_M = 50, NOGO_MAX = 20; // server.jsと同じ値
 const NOGO_NOTE = "通行禁止を避ける経路が見つからないため、通行禁止を無視して計算しました。";
 let route = null;     // {coords: [[lat, lon, ele]], stats, wpIndex?, waypoints?}
-let routeName = "";   // GPXに保存するルート名。空なら保存するときに日付と距離から付ける
+let routeName = "";   // GPXのルート名。取り込んだGPXの名前か、前に保存したときの名前。空なら日付と距離から付ける
 const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
@@ -350,8 +348,6 @@ function drawSide() {
   $("s-unp").textContent = roads ? `${s.unpaved_km} km` : "-";
   $("s-busy").textContent = roads ? `${s.busy_road_km} km` : "-";
   $("gpx").disabled = !route;
-  if (document.activeElement !== $("routename")) $("routename").value = routeName; // 入力中は書き換えない
-  $("routename").placeholder = route ? defaultRouteName() : "";
   $("fit").classList.toggle("leaflet-disabled", !route);
   $("fit").setAttribute("aria-disabled", String(!route));
   drawProfile();
@@ -788,17 +784,16 @@ $("gpxfile").onchange = async (e) => {
   e.target.value = ""; // 同じファイルをもう一度選べるようにする
 };
 
-$("routename").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) e.target.blur(); };
-$("routename").onchange = (e) => {
-  const name = (e.target.value = e.target.value.trim());
-  if (name === routeName) return;
-  checkpoint();
-  routeName = name;
-  drawSide();
-};
-
 $("gpx").onclick = () => {
-  const name = routeName || defaultRouteName();
+  const fallback = defaultRouteName();
+  const answer = prompt("保存するGPXの名前（ファイル名にも使います）", routeName || fallback);
+  if (answer === null) return; // キャンセルしたら保存しない
+  const name = answer.trim().slice(0, 80) || fallback;
+  // 日付と距離から付けた名前は古くなるので覚えない
+  const kept = name === fallback ? "" : name;
+  // 保存のあとで変更を元に戻しても付けた名前が残るように、いまのルートの履歴 (同じ取り込みで同じ名前の間) も書き換える
+  for (let i = undoStack.length - 1; i >= 0 && undoStack[i].track === track && undoStack[i].routeName === routeName; i--) undoStack[i].routeName = kept;
+  routeName = kept;
   const pts = route.coords
     .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
     .join("\n");
