@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import Anthropic from "@anthropic-ai/sdk";
 
-const PORT = 5173;
+const PORT = Number(process.env.PORT) || 5173;
 const BROUTER = "http://localhost:17777/brouter"; // compose.yaml のBRouterコンテナ
 const client = new Anthropic();
 // AIのモデル。環境変数で差し替えられる
@@ -791,6 +791,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && req.url === "/") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(await readFile(new URL("./index.html", import.meta.url)));
+    } else if (req.method === "GET" && req.url.split("?")[0] === "/flyover") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(await readFile(new URL("./flyover.html", import.meta.url)));
+    } else if (req.method === "GET" && req.url === "/flyover/sample.json") {
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(await readFile(new URL("./flyover/sample.json", import.meta.url)));
     } else if (req.method === "POST" && req.url === "/api/route") {
       const body = await readJson(req);
       json(200, await planRoute(normPoints(body.waypoints, 2, 40), normPrefs(body.prefs), normPoints(body.nogos ?? [], 0, 20), normTrack(body.track), body.reversed === true));
