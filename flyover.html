@@ -353,7 +353,7 @@ async function loadLandmarks() {
           if (!name || !LANDMARK_CODES.includes(f.props.vt_code)) continue;
           const dist = nearRoute(f.lat, f.lon);
           if (dist > LANDMARK_RADIUS) continue;
-          if (!found.has(name) || found.get(name).dist > dist) found.set(name, { name, lat: f.lat, lon: f.lon, dist });
+          if (!found.has(name) || found.get(name).dist > dist) found.set(name, { name, code: f.props.vt_code, lat: f.lat, lon: f.lon, dist });
         }
       } catch {}
     }));
@@ -400,7 +400,8 @@ function drawLandmarks(rider, exag) {
     shown.push({ m, p, d });
   }
   // 出ているものを優先して近いものから置き、先に置いた名前と重なるものは出さない。出入りを繰り返してちらつかないように
-  shown.sort((a, b) => b.m.el.classList.contains("on") - a.m.el.classList.contains("on") || a.d - b.d);
+  const rank = (m) => ([331, 332].includes(m.code) ? 1 : 0); // 高原・岩・鍾乳洞などより、山・湖・ダムを優先する
+  shown.sort((a, b) => b.m.el.classList.contains("on") - a.m.el.classList.contains("on") || rank(a.m) - rank(b.m) || a.d - b.d);
   const boxes = [];
   for (const { m, p } of shown) {
     // 画面より上にあるものは上端に寄せ、矢印で上の方向にあることを示す
