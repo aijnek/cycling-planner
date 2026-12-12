@@ -161,6 +161,7 @@
     <div class="row" style="gap: 6px">
       <button id="base" disabled title="いまのルートを基準にして、以後は動かした場所の前後だけを計算し直します">ベースとして保存</button>
       <button id="gpx" disabled>GPXを保存</button>
+      <button id="flyover" disabled title="ルートに沿って3D地形の上を飛ぶ映像を新しいタブで開きます（試作）">フライオーバー</button>
     </div>
   </div>
   <div id="chat">
@@ -502,6 +503,7 @@ function drawSide() {
   $("s-unp").textContent = s ? `${s.unpaved_km} km` : "-";
   $("s-busy").textContent = s ? `${s.busy_road_km} km` : "-";
   $("gpx").disabled = !route;
+  $("flyover").disabled = !route;
   // AIは送った時点の軌跡をもとにルートを返すので、応答を待つ間は軌跡を差し替えない
   $("base").disabled = !route || routePending || busy;
   $("reverse").disabled = !(start && goal) || busy;
@@ -1062,6 +1064,16 @@ $("base").onclick = () => {
     endNames: [pts[0].name, pts.at(-1).name],
     vias: pts.slice(1, -1),
   }, "ベースとして保存しました");
+};
+
+// フライオーバー (試作) は別のページ。ルートはlocalStorageで渡す
+$("flyover").onclick = () => {
+  try {
+    localStorage.setItem("cycling-planner-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords }));
+  } catch {
+    return setStatus("ルートが大きすぎてフライオーバーに渡せません", true);
+  }
+  window.open("/flyover", "_blank");
 };
 
 $("gpx").onclick = () => {

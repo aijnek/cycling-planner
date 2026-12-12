@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>フライオーバー（試作）</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css">
+<style>
+  html, body { margin: 0; height: 100%; font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif; color: #1d2433; }
+  #map { position: absolute; inset: 0; }
+  #panel {
+    position: absolute; left: 12px; right: 12px; bottom: 12px; max-width: 720px; margin: 0 auto;
+    background: #fffffff0; border-radius: 10px; box-shadow: 0 2px 12px #0003; padding: 10px 12px;
+    display: grid; gap: 6px;
+  }
+  #title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button, select { font: inherit; padding: 4px 10px; border: 1px solid #c9cedb; border-radius: 6px; background: #fff; cursor: pointer; }
+  button#play { min-width: 5.5em; background: #4c3fe0; border-color: #4c3fe0; color: #fff; }
+  #seek { flex: 1; min-width: 160px; }
+  #readout { font-variant-numeric: tabular-nums; color: #4a5266; }
+  #profile { width: 100%; height: 48px; display: block; cursor: pointer; }
+  label { color: #4a5266; }
+  #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: #fffffff0; padding: 6px 12px; border-radius: 6px; box-shadow: 0 1px 6px #0003; }
+  #msg:empty { display: none; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<p id="msg"></p>
+<div id="panel">
+  <div class="row" style="justify-content: space-between">
+    <span id="title"></span>
+    <span id="readout"></span>
+  </div>
+  <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル">
+    <path id="profile-path" fill="#4c3fe033" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+    <line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+  </svg>
+  <div class="row">
+    <button id="play">再生</button>
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="位置">
+    <label>速さ <select id="speed">
+      <option value="100">ゆっくり</option>
+      <option value="200" selected>ふつう</option>
+      <option value="400">速い</option>
+    </select></label>
+    <label>視点 <select id="view">
+      <option value="low">低め</option>
+      <option value="mid" selected>ふつう</option>
+      <option value="high">高め</option>
+    </select></label>
+    <label>起伏 <select id="exag">
+      <option value="1">等倍</option>
+      <option value="1.5" selected>1.5倍</option>
+      <option value="2">2倍</option>
+    </select></label>
+  </div>
+</div>
+<script type="module">
+import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
+
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n.toLocaleString("ja-JP");
+
+// ---- ルートの読み込み ----
+// メイン画面の「フライオーバー」ボタンがlocalStorageに置いたルートを使う。?sample か、ルートがなければ林道鋸山線のサンプル
+async function loadRoute() {
+  if (!new URLSearchParams(location.search).has("sample")) {
+    try {
+      const r = JSON.parse(localStorage.getItem("cycling-planner-flyover"));
+      if (r?.coords?.length > 1) return r;
+    } catch {}
+  }
+  const coords = await (await fetch("/flyover/sample.json")).json();
+  return { name: "サンプル: 林道鋸山線（奥多摩駅側から大ダワ方面へ）", coords };
+}
+
+const { name, coords } = await loadRoute(); // [[lat, lon, ele]]
+$("title").textContent = name || "ルート";
+
+// 線に沿った距離 (m)
+const R = 6371008.8, rad = Math.PI / 180;
+const distM = (a, b) => {
+  const x = (b[1] - a[1]) * rad * Math.cos(((a[0] + b[0]) / 2) * rad), y = (b[0] - a[0]) * rad;
+  return Math.hypot(x, y) * R;
+};
+const xs = [0];
+for (let i = 1; i < coords.length; i++) xs.push(xs[i - 1] + distM(coords[i - 1], coords[i]));
+const total = xs.at(-1);
+
+// 距離dの位置 [lat, lon, ele]
+function at(d) {
+  d = Math.max(0, Math.min(total, d));
+  let lo = 0, hi = xs.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= d) lo = m; else hi = m; }
+  const t = xs[hi] > xs[lo] ? (d - xs[lo]) / (xs[hi] - xs[lo]) : 0;
+  return coords[lo].map((v, k) => (v ?? 0) + (((coords[hi][k] ?? 0) - (v ?? 0)) * t));
+}
+const bearingOf = (a, b) => {
+  const y = Math.sin((b[1] - a[1]) * rad) * Math.cos(b[0] * rad);
+  const x = Math.cos(a[0] * rad) * Math.sin(b[0] * rad) - Math.sin(a[0] * rad) * Math.cos(b[0] * rad) * Math.cos((b[1] - a[1]) * rad);
+  return Math.atan2(y, x) / rad;
+};
+// 細かい曲がりでカメラが揺れないよう、前後の区間の向きを平均する
+function headingAt(d) {
+  let sx = 0, sy = 0;
+  for (const [o, w] of [[0, 1], [100, 1], [200, 0.8], [300, 0.6], [400, 0.4]]) {
+    const b = bearingOf(at(d - 100 + o), at(d + o)) * rad;
+    sx += Math.sin(b) * w; sy += Math.cos(b) * w;
+  }
+  return Math.atan2(sx, sy) / rad;
+}
+
+// ---- 地図 ----
+// 地理院の標高タイル (dem_png) を、MapLibreが読めるTerrarium形式に変換する
+maplibregl.addProtocol("gsidem", async (params, abort) => {
+  const url = params.url.replace("gsidem://", "https://");
+  const res = await fetch(url, { signal: abort.signal });
+  if (!res.ok) throw new Error(`${res.status}`); // 海などタイルがない所は地形なし
+  const img = await createImageBitmap(await res.blob());
+  const canvas = new OffscreenCanvas(img.width, img.height);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, img.width, img.height);
+  const px = data.data;
+  for (let i = 0; i < px.length; i += 4) {
+    const v = px[i] * 65536 + px[i + 1] * 256 + px[i + 2];
+    // 2^23 は「値なし」、それより大きい値は負の標高
+    let h = v === 8388608 ? 0 : (v > 8388608 ? v - 16777216 : v) * 0.01;
+    h += 32768;
+    px[i] = Math.floor(h / 256);
+    px[i + 1] = Math.floor(h) % 256;
+    px[i + 2] = Math.floor((h - Math.floor(h)) * 256);
+    px[i + 3] = 255;
+  }
+  ctx.putImageData(data, 0, 0);
+  return { data: await createImageBitmap(canvas) };
+});
+
+const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>';
+const start = at(0);
+const map = new maplibregl.Map({
+  container: "map",
+  center: [start[1], start[0]],
+  zoom: 14,
+  pitch: 60,
+  maxPitch: 85,
+  attributionControl: { compact: false },
+  style: {
+    version: 8,
+    sources: {
+      photo: {
+        type: "raster", tileSize: 256, maxzoom: 18, attribution: GSI,
+        tiles: ["https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg"],
+      },
+      dem: {
+        type: "raster-dem", tileSize: 256, maxzoom: 14, encoding: "terrarium", attribution: GSI,
+        tiles: ["gsidem://cyberjapandata.gsi.go.jp/xyz/dem_png/{z}/{x}/{y}.png"],
+      },
+      route: { type: "geojson", data: { type: "LineString", coordinates: coords.map(([la, lo]) => [lo, la]) } },
+      rider: { type: "geojson", data: { type: "Point", coordinates: [start[1], start[0]] } },
+    },
+    layers: [
+      { id: "photo", type: "raster", source: "photo" },
+      { id: "route-casing", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 7, "line-opacity": 0.9 } },
+      { id: "route", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ff5a1f", "line-width": 4 } },
+      { id: "rider", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": "#4c3fe0", "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } },
+    ],
+    terrain: { source: "dem", exaggeration: 1.5 },
+    sky: {
+      "sky-color": "#8cc0ee", "horizon-color": "#dfeaf3", "fog-color": "#dfeaf3",
+      "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.75, "atmosphere-blend": 0,
+    },
+  },
+});
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+
+// ---- 標高プロファイル ----
+{
+  const eles = coords.map((c) => c[2]).filter((e) => e != null);
+  const lo = Math.min(...eles), hi = Math.max(...eles), span = Math.max(hi - lo, 50);
+  const y = (e) => (92 - ((e ?? lo) - lo) / span * 84).toFixed(1);
+  const step = Math.max(1, Math.floor(coords.length / 600));
+  const idx = coords.map((_, i) => i).filter((i) => i % step === 0 || i === coords.length - 1);
+  const d = idx.map((i, k) => `${k ? "L" : "M"}${((xs[i] / total) * 600).toFixed(1)} ${y(coords[i][2])}`).join("");
+  $("profile-path").setAttribute("d", `${d}L600 100L0 100Z`);
+}
+
+// ---- 再生 ----
+const VIEWS = { low: { zoom: 16, pitch: 72, ahead: 60 }, mid: { zoom: 15, pitch: 65, ahead: 150 }, high: { zoom: 13.8, pitch: 55, ahead: 400 } };
+let pos = 0;           // ルート上の位置 (m)
+let playing = false, last = 0;
+let camBearing = headingAt(0);
+
+function render(snap = false) {
+  const p = at(pos);
+  map.getSource("rider").setData({ type: "Point", coordinates: [p[1], p[0]] });
+  const view = VIEWS[$("view").value];
+  // 向きの変化は少しずつ追いかける。急に振れると酔いやすい
+  const target = headingAt(pos);
+  const diff = ((target - camBearing + 540) % 360) - 180;
+  camBearing = snap ? target : camBearing + diff * 0.06;
+  const c = at(pos + view.ahead); // 少し先を画面の中心にして、自転車の位置を画面の下寄りにする
+  map.jumpTo({ center: [c[1], c[0]], zoom: view.zoom, pitch: view.pitch, bearing: camBearing });
+  $("seek").value = Math.round((pos / total) * 1000);
+  $("profile-cursor").setAttribute("x1", (pos / total) * 600);
+  $("profile-cursor").setAttribute("x2", (pos / total) * 600);
+  $("readout").textContent = `${(pos / 1000).toFixed(1)} / ${(total / 1000).toFixed(1)} km　標高 ${p[2] != null ? fmt(Math.round(p[2])) + " m" : "-"}`;
+}
+
+function frame(t) {
+  if (!playing) return;
+  const dt = Math.min(0.1, (t - last) / 1000);
+  last = t;
+  pos += Number($("speed").value) * dt;
+  if (pos >= total) { pos = total; setPlaying(false); }
+  render();
+  if (playing) requestAnimationFrame(frame);
+}
+function setPlaying(on) {
+  playing = on;
+  $("play").textContent = on ? "一時停止" : pos >= total ? "最初から" : "再生";
+  if (on) {
+    if (pos >= total) { pos = 0; render(true); }
+    last = performance.now();
+    requestAnimationFrame(frame);
+  }
+}
+$("play").onclick = () => setPlaying(!playing);
+$("seek").oninput = () => { pos = ($("seek").value / 1000) * total; render(true); if (!playing) setPlaying(false); };
+$("profile").onclick = (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  pos = ((e.clientX - r.left) / r.width) * total;
+  render(true);
+  if (!playing) setPlaying(false);
+};
+$("view").onchange = () => render(true);
+$("exag").onchange = () => map.setTerrain({ source: "dem", exaggeration: Number($("exag").value) });
+document.addEventListener("keydown", (e) => {
+  if (e.key === " " && e.target.tagName !== "SELECT") { e.preventDefault(); setPlaying(!playing); }
+});
+
+map.on("load", () => {
+  render(true);
+  $("msg").textContent = "地形を読み込んでいます";
+  map.once("idle", () => { $("msg").textContent = ""; });
+});
+</script>
+</body>
+</html>
