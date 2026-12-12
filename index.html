@@ -46,8 +46,6 @@
   #profile-tip:empty { display: none; }
   #status { color: var(--muted); font-size: 12.5px; min-height: 1.5em; margin: 4px 0 0; }
   #status.err { color: #b42318; }
-  a.btn { border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; text-decoration: none; color: inherit; }
-  a.btn:hover { background: var(--bg); }
   #chat { flex: 1 0 230px; display: flex; flex-direction: column; min-height: 0; padding: 12px 16px; }
   #log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
   .b { padding: 7px 10px; border-radius: 10px; white-space: pre-wrap; max-width: 92%; overflow-wrap: anywhere; }
@@ -111,7 +109,6 @@
       <p id="status" role="status"></p>
       <div class="row" style="gap: 6px">
         <button id="gpx" disabled>GPXを保存</button>
-        <a class="btn" href="https://connect.garmin.com/modern/courses" target="_blank" rel="noopener" title="Garmin Connectのコース画面を開きます。「インポート」からGPXを取り込んでください">Garmin Connect</a>
         <button id="clear">クリア</button>
       </div>
     </section>
