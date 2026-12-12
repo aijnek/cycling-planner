@@ -17,10 +17,10 @@
   h1 { font-size: 15px; margin: 0; }
   h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
   #search { display: flex; gap: 6px; margin-bottom: 6px; }
-  #q, #routename { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
-  #rname { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; white-space: nowrap; }
+  #q { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
   #results { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 2px; }
-  #results button { width: 100%; text-align: left; border: 0; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  #results li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  #results .name { flex: 1; min-width: 0; text-align: left; border: 0; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
   #results li.note { color: var(--muted); font-size: 12.5px; padding: 3px 6px; }
   ol#wps, ul#nogos { list-style: none; margin: 0; padding: 0; }
   ol#wps li, ul#nogos li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
@@ -35,7 +35,10 @@
   .pt.nogo b { position: absolute; left: 70%; bottom: 70%; padding: 0 6px; border-radius: 10px; background: #cf222e; color: #fff; font-size: 16px; line-height: 20px; box-shadow: 0 0 0 2px #fff; } /* 一覧の「通行禁止N」と同じ番号 */
   button, select, textarea { font: inherit; color: inherit; }
   button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
-  button:hover:not(:disabled) { background: var(--bg); }
+  button:hover:not(:disabled, .pt) { background: var(--bg); }
+  .palette { display: flex; gap: 4px; flex: none; }
+  button.pt { width: 24px; height: 24px; padding: 0; }
+  button.pt:hover { transform: scale(1.15); }
   button:disabled { opacity: .45; cursor: default; }
   button.x { border: 0; padding: 0 6px; color: var(--muted); font-size: 16px; line-height: 1; }
   .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
@@ -96,14 +99,12 @@
       <ul id="nogos"></ul>
       <p class="hint" id="wphint">地図をダブルクリックするか場所を検索して、スタート・経由地・ゴール・通行禁止（×印）を置きます。マーカーやルートの線はドラッグで動かせます。ルートの線をドラッグすると、つかんだ場所も通行禁止になります。</p>
     </section>
-    <section>
+    <section id="prefs" hidden>
       <h2>ルートの条件</h2>
-      <label><input type="checkbox" id="unpaved"> 未舗装路を優先</label>
       <p class="hint" id="prefnote"></p>
     </section>
     <section>
       <h2>ルート情報</h2>
-      <label id="rname">ルート名<input id="routename" type="text" maxlength="80" autocomplete="off"></label>
       <dl>
         <div><dt>距離</dt><dd id="s-dist">-</dd></div>
         <div><dt>獲得標高</dt><dd id="s-asc">-</dd></div>
@@ -179,14 +180,14 @@ let nogos = [];       // 通行禁止エリアの中心 {lat, lon}。半径はNO
 const NOGO_RADIUS_M = 50, NOGO_MAX = 20; // server.jsと同じ値
 const NOGO_NOTE = "通行禁止を避ける経路が見つからないため、通行禁止を無視して計算しました。";
 let route = null;     // {coords: [[lat, lon, ele]], stats, wpIndex?, waypoints?}
-let routeName = "";   // GPXに保存するルート名。空なら保存するときに日付と距離から付ける
+let routeName = "";   // GPXのルート名。取り込んだGPXの名前か、前に保存したときの名前。空なら日付と距離から付ける
 const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
 let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m)}
 // 交通量とトンネル回避は画面に出さず、AIへの依頼でだけ変えられる
-const DEFAULT_PREFS = { traffic: "very_low", avoid_tunnels: true, prefer_unpaved: false };
+const DEFAULT_PREFS = { traffic: "very_low", avoid_tunnels: true };
 const prefs = { ...DEFAULT_PREFS };
 
 // ---- 元に戻す ----
@@ -336,11 +337,11 @@ function drawSide() {
   }));
   $("undo").disabled = !undoStack.length;
 
-  $("unpaved").checked = prefs.prefer_unpaved;
   const changed = [];
   if (prefs.traffic !== DEFAULT_PREFS.traffic) changed.push(prefs.traffic === "low" ? "交通量は少なめ" : "交通量は気にしない");
   if (!prefs.avoid_tunnels) changed.push("トンネルを避けない");
-  $("prefnote").textContent = changed.length ? `AIへの依頼で変更中: ${changed.join("、")}` : "";
+  $("prefs").hidden = !changed.length;
+  $("prefnote").textContent = `AIへの依頼で変更中: ${changed.join("、")}`;
 
   const s = route?.stats;
   $("s-dist").textContent = s ? `${s.distance_km} km` : "-";
@@ -354,8 +355,6 @@ function drawSide() {
   $("gpx").disabled = !route;
   // AIは送った時点の軌跡をもとにルートを返すので、応答を待つ間は軌跡を差し替えない
   $("base").disabled = !route || routePending || busy;
-  if (document.activeElement !== $("routename")) $("routename").value = routeName; // 入力中は書き換えない
-  $("routename").placeholder = route ? defaultRouteName() : "";
   $("fit").classList.toggle("leaflet-disabled", !route);
   $("fit").setAttribute("aria-disabled", String(!route));
   drawProfile();
@@ -577,42 +576,64 @@ function setEnd(cls, p) {
   reroute();
 }
 
-// 地図のダブルクリックと検索結果の両方から開く、地点の使い道を選ぶメニュー
-function openMenu(latlng, name) {
+// 地点の使い道の一覧 [マーカーの種類, マーカーの文字, 説明, 実行]。地図のメニューと検索結果のボタンの両方に使う
+function pointActions(latlng, name) {
   const p = { lat: latlng.lat, lon: latlng.lng, ...(name && { name }) };
+  const nextPin = () => [..."ABCDEFGHIJ"].find((c) => !pins.some((q) => q.label === c));
   const actions = [
-    [start ? "スタートをここに変更" : "スタートにする", () => setEnd("start", p)],
-    ["経由地に追加", () => addVia(p)],
-    [goal ? "ゴールをここに変更" : "ゴールにする", () => setEnd("goal", p)],
+    ["start", "S", start ? "スタートをここに変更" : "スタートにする", () => setEnd("start", p)],
+    ["via", "+", "経由地に追加", () => addVia(p)],
+    ["goal", "G", goal ? "ゴールをここに変更" : "ゴールにする", () => setEnd("goal", p)],
   ];
   if (nogos.length < NOGO_MAX) {
-    actions.push(["通行禁止にする", () => {
+    actions.push(["nogo", "×", "通行禁止にする", () => {
       // サーバーは地点から半径の2倍以内の通行禁止を外すので、置く前に知らせる
       if (entries().some((e) => map.distance(latlng, [e.p.lat, e.p.lon]) < NOGO_RADIUS_M * 2)) {
         return setStatus(`スタート・経由地・ゴールから${NOGO_RADIUS_M * 2}m以内は通行禁止にできません。`, true);
       }
+      if (nogos.length >= NOGO_MAX) return; // ボタンを表示したあとで上限に達した場合
       checkpoint();
       nogos.push({ lat: p.lat, lon: p.lon });
       reroute();
     }]);
   }
   if (pins.length < 10) {
-    actions.push(["AIに伝える地点としてマーク", () => {
-      const label = [..."ABCDEFGHIJ"].find((c) => !pins.some((q) => q.label === c));
+    actions.push(["pin", nextPin(), "AIに伝える地点としてマーク", () => {
+      const label = nextPin(); // ボタンを表示したあとでマークが増減した場合に備えて、押した時点で決める
+      if (!label) return;
       checkpoint();
       pins.push({ ...p, label });
       draw();
       $("msg").focus();
     }]);
   }
-  // 使い道を選んだら検索は終わりなので、候補の一覧を消す
-  const done = ([label, fn]) => [label, () => { $("results").replaceChildren(); fn(); }];
-  L.popup().setLatLng(latlng).setContent(menu(actions.map(done))).openOn(map);
+  // 使い道を選んだら検索は終わりなので、候補の一覧と地図のメニューを消す
+  return actions.map(([cls, label, title, fn]) => [cls, label, title, () => { $("results").replaceChildren(); map.closePopup(); fn(); }]);
+}
+
+// 使い道を、地図のマーカーと同じ形のボタンで並べる
+function palette(actions) {
+  const el = document.createElement("div");
+  el.className = "palette";
+  for (const [cls, label, title, fn] of actions) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `pt ${cls}`;
+    b.textContent = label;
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    b.onclick = fn;
+    el.append(b);
+  }
+  return el;
+}
+
+// 地図のダブルクリックと検索結果の両方から開く、地点の使い道を選ぶメニュー
+function openMenu(latlng, name) {
+  L.popup().setLatLng(latlng).setContent(menu(pointActions(latlng, name).map(([, , title, fn]) => [title, fn]))).openOn(map);
 }
 
 map.on("dblclick", (e) => openMenu(e.latlng));
-
-$("unpaved").onchange = (e) => { checkpoint(); prefs.prefer_unpaved = e.target.checked; reroute(); };
 
 $("clear").onclick = () => {
   checkpoint();
@@ -650,17 +671,20 @@ $("search").onsubmit = async (e) => {
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
     if (!j.results.length) return note("見つかりませんでした。");
-    const show = (res) => {
+    const show = (res, open = true) => {
       const at = L.latLng(res.lat, res.lon);
       map.setView(at, Math.max(map.getZoom(), 14));
-      openMenu(at, res.name.split(",")[0]);
+      if (open) openMenu(at, res.name.split(",")[0]);
     };
     $("results").replaceChildren(...j.results.map((res) => {
       const li = document.createElement("li");
       const b = document.createElement("button");
+      b.className = "name";
       b.textContent = b.title = res.name;
       b.onclick = () => show(res);
-      li.append(b);
+      // 地図まで行かずに、候補の行で使い道を選べるようにする。置いた場所は地図に映す
+      const use = ([cls, label, title, fn]) => [cls, label, `${res.name.split(",")[0]}: ${title}`, () => { show(res, false); fn(); }];
+      li.append(b, palette(pointActions(L.latLng(res.lat, res.lon), res.name.split(",")[0]).map(use)));
       return li;
     }));
     show(j.results[0]);
@@ -819,17 +843,16 @@ $("base").onclick = () => {
   });
 };
 
-$("routename").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) e.target.blur(); };
-$("routename").onchange = (e) => {
-  const name = (e.target.value = e.target.value.trim());
-  if (name === routeName) return;
-  checkpoint();
-  routeName = name;
-  drawSide();
-};
-
 $("gpx").onclick = () => {
-  const name = routeName || defaultRouteName();
+  const fallback = defaultRouteName();
+  const answer = prompt("保存するGPXの名前", routeName || fallback);
+  if (answer === null) return; // キャンセルしたら保存しない
+  const name = answer.trim().slice(0, 80) || fallback;
+  // 日付と距離から付けた名前は古くなるので覚えない
+  const kept = name === fallback ? "" : name;
+  // 保存のあとで変更を元に戻しても付けた名前が残るように、いまのルートの履歴 (同じ取り込みで同じ名前の間) も書き換える
+  for (let i = undoStack.length - 1; i >= 0 && undoStack[i].track === track && undoStack[i].routeName === routeName; i--) undoStack[i].routeName = kept;
+  routeName = kept;
   const pts = route.coords
     .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
     .join("\n");

@@ -1,5 +1,5 @@
 # Based on BRouter's trekking.brf (https://github.com/abrensch/brouter), with
-# tunnel / traffic / surface switches added for cycling-planner.
+# tunnel / traffic switches added for cycling-planner.
 # *** The trekking profile is for slow travel
 # *** and avoiding car traffic, but still with
 # *** a focus on approaching your destination
@@ -18,10 +18,9 @@ assign   stick_to_cycleroutes     = false  # %stick_to_cycleroutes% | Set true t
 assign   use_proposed_cycleroutes = false  # %use_proposed_cycleroutes% | Set to true to consider proposed and regular cycleroutes as equals | boolean
 assign   avoid_unsafe             = false  # %avoid_unsafe% | Set true to avoid standard highways | boolean
 
-# cycling-planner parameters. server.js rewrites these three values per request.
+# cycling-planner parameters. server.js rewrites these two values per request.
 assign   avoid_tunnels            = true
 assign   traffic_level            = 1      # 0 = normal, 1 = low traffic, 2 = very low traffic
-assign   prefer_unpaved           = false
 
 assign   add_beeline              = false  # %add_beeline% | Enable beeline on distant start/end points | boolean
 
@@ -109,7 +108,6 @@ assign isunpaved = not or ispaved or ( and surface= smoothness= ) or surface=fin
 assign probablyGood = or ispaved and ( or isbike highway=footway ) not isunpaved
 
 # cycling-planner additions
-assign gravelish = or ( and highway=track not ispaved ) ( and isunpaved not highway=path|footway|bridleway|steps )
 # tunnel=yes is tested first so that the tag stays in the route messages (used for the tunnel stats) even when avoid_tunnels is off
 assign tunnel_penalty = if tunnel=yes then ( if avoid_tunnels then 20 else 0 ) else 0
 assign busy_road_penalty =
@@ -118,7 +116,6 @@ assign busy_road_penalty =
   else if ( highway=secondary|secondary_link ) then ( multiply traffic_level 0.8 )
   else if ( highway=tertiary|tertiary_link   ) then ( multiply traffic_level 0.2 )
   else 0
-assign surface_penalty = if ( and prefer_unpaved not gravelish ) then 1 else 0
 
 
 #
@@ -323,7 +320,6 @@ assign costfactor
   add traffic_penalty
   add tunnel_penalty
   add busy_road_penalty
-  add surface_penalty
 
   #
   # apply oneway-and access-penalties
@@ -361,14 +357,13 @@ assign costfactor
   #
   else if ( highway=track|road|path|footway ) then
   (
-    if      ( and prefer_unpaved highway=track ) then 1.0
-    else if ( tracktype=grade1 ) then ( if probablyGood then 1.0 else 1.3 )
+    if      ( tracktype=grade1 ) then ( if probablyGood then 1.0 else 1.3 )
     else if ( tracktype=grade2 ) then ( if probablyGood then 1.1 else 2.0 )
     else if ( tracktype=grade3 ) then ( if probablyGood then 1.5 else 3.0 )
     else if ( tracktype=grade4 ) then ( if probablyGood then 2.0 else 5.0 )
     else if ( tracktype=grade5 ) then ( if probablyGood then 3.0 else 5.0 )
     # cycling-planner: untagged paths/footways are mostly hiking trails in Japan
-    else if ( highway=path|footway  ) then ( if probablyGood then 1.0 else if prefer_unpaved then 5.0 else 15.0 )
+    else if ( highway=path|footway  ) then ( if probablyGood then 1.0 else 15.0 )
     else                              ( if probablyGood then 1.0 else 5.0 )
   )
 
