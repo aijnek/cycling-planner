@@ -496,6 +496,7 @@ map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-
 const VIEWS = { low: { back: 350, height: 170 }, mid: { back: 650, height: 380 }, high: { back: 1200, height: 800 } };
 let pos = 0;           // ルート上の位置 (m)
 let playing = false, last = 0;
+let ready = false;     // 地図のスタイルを読み終えたか。読み終える前はソースがなく描けない
 let camBearing = headingAt(0);
 let camLift = 0;       // 稜線に隠れないように足しているカメラの高さ (m)
 let userMoved = false; // 一時停止中などに地図を手で動かしたか
@@ -516,6 +517,7 @@ function clearAlt(cam, pt) {
 }
 
 function render(snap = false, dt = 0) {
+  if (!ready) return; // 読み込み中にシークされたら位置だけ覚えておき、load で描く
   const p = at(pos);
   map.getSource("rider").setData({ type: "Point", coordinates: [p[1], p[0]] });
   const view = VIEWS[$("view").value];
@@ -596,6 +598,7 @@ map.on("movestart", (e) => {
 map.on("resize", () => { if (camera && !userMoved && !playing) requestAnimationFrame(() => render(false, 0)); });
 
 map.on("load", () => {
+  ready = true;
   render(true);
   loadLandmarks();
   $("msg").textContent = loadError || "地形を読み込んでいます";
