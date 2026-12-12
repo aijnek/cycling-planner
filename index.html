@@ -421,7 +421,9 @@ function openMenu(latlng, name) {
       $("msg").focus();
     }]);
   }
-  L.popup().setLatLng(latlng).setContent(menu(actions)).openOn(map);
+  // 使い道を選んだら検索は終わりなので、候補の一覧を消す
+  const done = ([label, fn]) => [label, () => { $("results").replaceChildren(); fn(); }];
+  L.popup().setLatLng(latlng).setContent(menu(actions.map(done))).openOn(map);
 }
 
 map.on("dblclick", (e) => openMenu(e.latlng));
@@ -438,6 +440,8 @@ $("clear").onclick = () => {
 };
 
 // ---- 場所の検索 ----
+
+$("q").oninput = (e) => { if (!e.target.value) $("results").replaceChildren(); };
 
 $("search").onsubmit = async (e) => {
   e.preventDefault();
