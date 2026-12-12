@@ -68,7 +68,7 @@ node serve.mjs
 npx remotion render src/index.ts movie out/picture.mp4 --codec=h264 --crf=14 --color-space=bt709 --browser-executable="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ```
 ```bash
-ffmpeg -i out/picture.mp4 -i audio/mix.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 256k -t 60 -movflags +faststart out/movie.mp4
+ffmpeg -i out/picture.mp4 -i audio/mix.wav -map 0:v -map 1:a -c:v libx264 -preset slower -crf 19 -c:a aac -b:a 256k -t 60 -movflags +faststart out/movie.mp4
 ```
 
 - テロップ、ズーム、強調の時刻は `src/Movie.tsx` に書いてある。アプリの動く速さが変わったら `meta.json` の `marks` に合わせて直す
