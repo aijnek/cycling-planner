@@ -13,7 +13,7 @@
 | 経路計算 | BRouter 1.7.10 のコンテナ（`compose.yaml`） | `127.0.0.1:17777`。プロファイルは `profile.brf` |
 | 地図データ | `brouter/segments4/` のrd5ファイル16個、345MB | `brouter/download-segments.sh` で取得 |
 | 峠・林道の一覧 | `features.json` | `features/build.sh` が日本全体のOSMデータ（2.4GB）から生成 |
-| AI | Claude API（`claude-opus-5-5`）。ツールは経路計算、地名検索、峠・林道検索、ウェブ検索 | `ANTHROPIC_API_KEY` を `.env` から読む |
+| AI | Claude API（既定は `claude-sonnet-5-5`）。ツールは経路計算、地名検索、峠・林道検索、ウェブ検索 | `ANTHROPIC_API_KEY` を `.env` から読む。モデルは環境変数 `CLAUDE_MODEL` で変えられる |
 
 外部サービスへの依存は次のとおり。
 
@@ -62,6 +62,16 @@ AWS経由にするか、Anthropicへ直接つなぐかで、使える機能が�
 - 現在のコードは、ウェブ検索（`web_search_20260318`）とサーバー側のフォールバック（`fallbacks: "default"`）を使っている。Bedrockへ移すとウェブ検索の機能がなくなり、フォールバックはSDKのミドルウェアに書き換える必要がある。
 - ウェブ検索を残すなら、Anthropic APIのままにするか、Claude Platform on AWSを選ぶ。
 - 上の表はClaude Codeに同梱された資料（2026-11時点）による。移行時に公式ドキュメントで再確認する。
+
+### モデル名の指定
+
+モデル名はコードやコンテナイメージに書かず、実行環境から渡す。`server.js` は環境変数 `CLAUDE_MODEL` を読み、未設定のときだけ既定値（`claude-sonnet-5-5`）を使う。
+
+- 値はSSM Parameter Storeに置く（例: `/cycling-planner/claude-model`）。秘密情報ではないので、種類はStringでよい。
+- ECSでは、タスク定義の `secrets` にそのパラメータを `valueFrom` で指定し、環境変数 `CLAUDE_MODEL` としてコンテナへ渡す。EC2では、起動スクリプトで `aws ssm get-parameter` の結果を環境変数に入れてからNodeを起動する。
+- モデルを変えるときはパラメータを書き換えてタスクを再起動する。イメージの作り直しは要らない。
+- 接続先によってモデルIDの書き方が変わる（Bedrockでは `anthropic.claude-sonnet-5-5`）。接続先を変えるときはこの値も合わせて変える。
+- 思考量の設定（`effort: "high"`）はSonnet 5.5に合わせて `server.js` に書いてある。別のモデルにするときは、この値も見直す。
 
 ## 4. 公開前に変える必要があるもの
 
@@ -120,7 +130,7 @@ EFSで共有する方法は、この規模では構成が複雑になるだけ�
 - Amazon Location Serviceの地図表示と場所検索の従量課金。
 - CloudFrontとS3は、この規模では小さい。
 
-抑える手段は、利用者ごとの依頼回数の上限、ウェブ検索の回数制限（現在は応答1回につき3回まで）、AIの試行回数の上限（現在は依頼1回につき20回まで）。
+抑える手段は、利用者ごとの依頼回数の上限、ウェブ検索の回数制限（現在は応答1回につき3回まで）、AIの試行回数の上限（現在は依頼1回につき20回まで）。プロンプトキャッシュは導入済みで、同じ依頼の2回目以降の応答と、5分以内に続く依頼では、入力の大半が割引料金になる。
 
 ## 7. セキュリティとプライバシー
 

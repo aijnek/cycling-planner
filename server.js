@@ -6,6 +6,8 @@ import Anthropic from "@anthropic-ai/sdk";
 const PORT = 5173;
 const BROUTER = "http://localhost:17777/brouter"; // compose.yaml のBRouterコンテナ
 const client = new Anthropic();
+// AIのモデル。環境変数で差し替えられる
+const MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 // 峠と林道の一覧 (features/build.sh で作る)。無い場合は find_features だけが使えない
 const features = await readFile(new URL("./features.json", import.meta.url), "utf8").then(JSON.parse, () => null);
 
@@ -709,12 +711,15 @@ async function chat(body, emit) {
   const sources = new Map(); // ウェブ検索で見つかったページ url -> title
   for (let turn = 0; turn < 20; turn++) {
     const res = await client.beta.messages.create({
-      model: "claude-opus-5-5",
+      model: MODEL,
       max_tokens: 16000,
-      output_config: { effort: "medium" },
+      output_config: { effort: "high" },
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      system: SYSTEM,
+      // プロンプトキャッシュ。ここの指定で会話の末尾までが、systemの指定でツール定義とシステムプロンプトが保存される。
+      // 前者は同じ依頼の2回目以降の呼び出しで、後者は5分以内の別の依頼でも読み出される
+      cache_control: { type: "ephemeral" },
+      system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
       tools: TOOLS,
       messages,
     });
