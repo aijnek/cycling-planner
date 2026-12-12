@@ -16,6 +16,7 @@
 - 地点の一覧で名前を変更する。経由地の位置と地点の名前はGPXに保存され、取り込み直すと元に戻る
 - ルート名を付ける。ルート名はGPXの中とファイル名に入り、GPXを取り込むと元のルート名が入る
 - GPXで保存し、Garmin Connectに取り込む。ルート名は保存するときに聞く
+- 「フライオーバー」で、3D地形と航空写真の上をルートに沿って進む映像を新しいタブで見る。速さ、視点の高さ、起伏の強調を変えられ、標高プロファイルをクリックするとその位置へ移る。`/flyover?wp=緯度,経度;緯度,経度` のように地点を並べたURLでも開ける
 
 歩道・登山道・階段は通りません。交通量の少ない道の優先とトンネル回避は既定で有効で、AIへの依頼で変えられます。
 
@@ -55,7 +56,7 @@ docker compose up -d
 ./features/build.sh
 ```
 
-サーバーを起動して http://localhost:5173 を開きます。
+サーバーを起動して http://localhost:5173 を開きます。ポートは環境変数 `PORT` で変えられます。
 
 ```bash
 npm start
@@ -66,6 +67,7 @@ npm start
 | ファイル | 役割 |
 |---|---|
 | `index.html` | 画面（Leaflet） |
+| `flyover.html`, `flyover/` | フライオーバーの画面（MapLibre GL JS）と、ルートがないときに出すサンプル（林道鋸山線） |
 | `server.js` | APIサーバー。経路計算の中継、場所の検索、Claudeとのやり取り |
 | `profile.brf` | BRouterの経路プロファイル。編集後は `docker compose restart` |
 | `compose.yaml`, `brouter/` | BRouterのコンテナと地図データの取得 |
@@ -78,7 +80,8 @@ npm start
 
 - 地図と経路のデータ: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors（ODbL）
 - 経路計算: [BRouter](https://github.com/abrensch/brouter)。`profile.brf` は同梱の `trekking.brf` を元にしています
-- 航空写真と住所検索: 国土地理院
+- 航空写真、標高タイル、住所検索: 国土地理院
+- フライオーバーの3D表示: [MapLibre GL JS](https://maplibre.org/)
 - 場所の検索: Nominatim
 - OpenStreetMapの抽出データ: [Geofabrik](https://download.geofabrik.de/)
 

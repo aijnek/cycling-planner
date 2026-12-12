@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>フライオーバー（試作）</title>
+<title>フライオーバー</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css">
 <style>
   html, body { margin: 0; height: 100%; font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif; color: #1d2433; }
@@ -64,8 +64,8 @@ const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("ja-JP");
 
 // ---- ルートの読み込み ----
-// メイン画面の「フライオーバー」ボタンがlocalStorageに置いたルートを使う。?sample か、ルートがなければ林道鋸山線のサンプル
-// ?wp=緯度,経度;緯度,経度... があれば、その地点を通るルートをメイン画面と同じ条件で計算する
+// ?wp=緯度,経度;緯度,経度... があれば、その地点を通るルートをメイン画面の既定の条件で計算する。
+// なければメイン画面の「フライオーバー」ボタンがlocalStorageに置いたルートを使い、それもないか ?sample なら林道鋸山線のサンプルを出す
 async function loadRoute() {
   const q = new URLSearchParams(location.search);
   if (q.has("wp")) {
@@ -141,7 +141,13 @@ const offset = (p, brg, dist) => {
 maplibregl.addProtocol("gsidem", async (params, abort) => {
   const url = params.url.replace("gsidem://", "https://");
   const res = await fetch(url, { signal: abort.signal });
-  if (!res.ok) throw new Error(`${res.status}`); // 海などタイルがない所は地形なし
+  if (res.status === 404) { // 海などタイルがない所は標高0mの平らな地形にする
+    const flat = new OffscreenCanvas(256, 256), fctx = flat.getContext("2d");
+    fctx.fillStyle = "rgb(128,0,0)";
+    fctx.fillRect(0, 0, 256, 256);
+    return { data: await createImageBitmap(flat) };
+  }
+  if (!res.ok) throw new Error(`標高タイルを取得できません (${res.status})`);
   const img = await createImageBitmap(await res.blob());
   const canvas = new OffscreenCanvas(img.width, img.height);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -301,7 +307,6 @@ document.addEventListener("keydown", (e) => {
   if (e.key === " " && e.target.tagName !== "SELECT") { e.preventDefault(); setPlaying(!playing); }
 });
 
-window.flyover = { map, render, at, get pos() { return pos; }, set pos(v) { pos = v; } }; // 確認用
 map.on("load", () => {
   render(true);
   $("msg").textContent = "地形を読み込んでいます";
