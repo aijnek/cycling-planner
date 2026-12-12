@@ -86,7 +86,7 @@
       <ul id="results" aria-live="polite"></ul>
       <ol id="wps"></ol>
       <ul id="nogos"></ul>
-      <p class="hint" id="wphint">地図をダブルクリックするか場所を検索して、スタート・経由地・ゴールを置きます。マーカーやルートの線はドラッグで動かせます。ルートの線をドラッグすると、つかんだ場所は通行禁止（×印）になります。</p>
+      <p class="hint" id="wphint">地図をダブルクリックするか場所を検索して、スタート・経由地・ゴール・通行禁止（×印）を置きます。マーカーやルートの線はドラッグで動かせます。ルートの線をドラッグすると、つかんだ場所も通行禁止になります。</p>
     </section>
     <section>
       <h2>ルートの条件</h2>
@@ -452,6 +452,17 @@ function openMenu(latlng, name) {
     ["経由地に追加", () => addVia(p)],
     [goal ? "ゴールをここに変更" : "ゴールにする", () => { checkpoint(); goal = p; reroute(); }],
   ];
+  if (nogos.length < NOGO_MAX) {
+    actions.push(["通行禁止にする", () => {
+      // サーバーは地点から半径の2倍以内の通行禁止を外すので、置く前に知らせる
+      if (entries().some((e) => map.distance(latlng, [e.p.lat, e.p.lon]) < NOGO_RADIUS_M * 2)) {
+        return setStatus(`スタート・経由地・ゴールから${NOGO_RADIUS_M * 2}m以内は通行禁止にできません。`, true);
+      }
+      checkpoint();
+      nogos.push({ lat: p.lat, lon: p.lon });
+      reroute();
+    }]);
+  }
   if (pins.length < 10) {
     actions.push(["AIに伝える地点としてマーク", () => {
       const label = [..."ABCDEFGHIJ"].find((c) => !pins.some((q) => q.label === c));
