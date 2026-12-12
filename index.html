@@ -67,6 +67,9 @@
   #compose { display: flex; gap: 6px; }
   textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
   #send { background: var(--route); color: #fff; border-color: var(--route); }
+  /* ルートを消すボタンは、押し間違えないように右端へ離し、赤で見分けられるようにする */
+  #clear { margin-left: auto; color: #b42318; border-color: #f1b5ae; }
+  #clear:hover { background: #fef3f2; }
   #send:hover:not(:disabled) { background: #3d31c4; }
   :focus-visible { outline: 2px solid var(--route); outline-offset: 1px; }
   #map { height: 100%; }
