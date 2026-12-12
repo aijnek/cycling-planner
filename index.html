@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Cycling Route Planner</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --line: #e2e4e8; --muted: #667085; --ink: #1d2433; --route: #4c3fe0; --bg: #f6f7f9; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; grid-template-columns: 380px 1fr; font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif; color: var(--ink); }
+  aside { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: #fff; }
+  #top { overflow-y: auto; flex: 0 1 auto; }
+  section { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 15px; margin: 0; }
+  h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+  #search { display: flex; gap: 6px; margin-bottom: 6px; }
+  #q { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+  #results { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 2px; }
+  #results button { width: 100%; text-align: left; border: 0; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  #results li.note { color: var(--muted); font-size: 12.5px; padding: 3px 6px; }
+  ol#wps { list-style: none; margin: 0; padding: 0; }
+  ol#wps li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  ol#wps .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
+  .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+  .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; }
+  button, select, textarea { font: inherit; color: inherit; }
+  button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--bg); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.x { border: 0; padding: 0 6px; color: var(--muted); font-size: 16px; line-height: 1; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 8px; }
+  dt { font-size: 11.5px; color: var(--muted); } dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .head h2 { margin: 0; }
+  #undo { padding: 2px 8px; font-size: 12.5px; }
+  #profwrap { position: relative; }
+  #profile { display: block; width: 100%; height: 56px; background: var(--bg); border-radius: 6px; cursor: crosshair; }
+  #profile-tip { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 4px; background: #f6f7f9d9; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
+  #profile-tip:empty { display: none; }
+  #status { color: var(--muted); font-size: 12.5px; min-height: 1.5em; margin: 4px 0 0; }
+  #status.err { color: #b42318; }
+  a.btn { border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; text-decoration: none; color: inherit; }
+  a.btn:hover { background: var(--bg); }
+  #chat { flex: 1 0 230px; display: flex; flex-direction: column; min-height: 0; padding: 12px 16px; }
+  #log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+  .b { padding: 7px 10px; border-radius: 10px; white-space: pre-wrap; max-width: 92%; overflow-wrap: anywhere; }
+  .b.user { align-self: flex-end; background: var(--route); color: #fff; }
+  .b.assistant { align-self: flex-start; background: var(--bg); }
+  .b.steps { align-self: flex-start; color: var(--muted); font-size: 12.5px; padding: 0 2px; }
+  .b.error { align-self: flex-start; color: #b42318; background: #fef3f2; }
+  .b.sources { align-self: flex-start; font-size: 12.5px; padding: 0 2px; display: grid; gap: 2px; }
+  .b.sources a { color: var(--route); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #pins { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  #pins span { display: inline-flex; align-items: center; background: var(--bg); border-radius: 6px; padding: 1px 2px 1px 8px; font-size: 12.5px; }
+  #compose { display: flex; gap: 6px; }
+  textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+  #send { background: var(--route); color: #fff; border-color: var(--route); }
+  #send:hover:not(:disabled) { background: #3d31c4; }
+  :focus-visible { outline: 2px solid var(--route); outline-offset: 1px; }
+  #map { height: 100%; }
+  .route-hit { cursor: grab; }
+  .menu { display: grid; gap: 4px; }
+  .menu button { text-align: left; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 45% 55%; } aside { order: 2; border-right: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<aside>
+  <div id="top">
+    <section><h1>Cycling Route Planner</h1></section>
+    <section>
+      <div class="head">
+        <h2>地点</h2>
+        <button id="undo" disabled title="直前の変更を元に戻す (⌘Z / Ctrl+Z)">元に戻す</button>
+      </div>
+      <form id="search" role="search">
+        <input id="q" type="search" placeholder="地名・住所・建物名で検索" aria-label="場所を検索">
+        <button>検索</button>
+      </form>
+      <ul id="results" aria-live="polite"></ul>
+      <ol id="wps"></ol>
+      <p class="hint" id="wphint">地図をダブルクリックするか場所を検索して、スタート・経由地・ゴールを置きます。マーカーやルートの線はドラッグで動かせます。</p>
+    </section>
+    <section>
+      <h2>ルートの条件</h2>
+      <label><input type="checkbox" id="unpaved"> 未舗装路を優先</label>
+      <p class="hint" id="prefnote"></p>
+    </section>
+    <section>
+      <h2>ルート情報</h2>
+      <dl>
+        <div><dt>距離</dt><dd id="s-dist">-</dd></div>
+        <div><dt>獲得標高</dt><dd id="s-asc">-</dd></div>
+        <div><dt>トンネル</dt><dd id="s-tun">-</dd></div>
+        <div><dt>未舗装</dt><dd id="s-unp">-</dd></div>
+        <div><dt>幹線道路</dt><dd id="s-busy">-</dd></div>
+        <div><dt>標高</dt><dd id="s-ele">-</dd></div>
+      </dl>
+      <div id="profwrap">
+        <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><path id="profile-path" fill="#4c3fe033" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
+        <span id="profile-tip"></span>
+      </div>
+      <p id="status" role="status"></p>
+      <div class="row" style="gap: 6px">
+        <button id="gpx" disabled>GPXを保存</button>
+        <a class="btn" href="https://connect.garmin.com/modern/courses" target="_blank" rel="noopener" title="Garmin Connectのコース画面を開きます。「インポート」からGPXを取り込んでください">Garmin Connect</a>
+        <button id="clear">クリア</button>
+      </div>
+    </section>
+  </div>
+  <div id="chat">
+    <h2>AIにルート調整を依頼</h2>
+    <div id="log" role="log" aria-live="polite"></div>
+    <div id="pins"></div>
+    <div id="compose">
+      <textarea id="msg" rows="2" aria-label="AIへの依頼" placeholder="例: 獲得標高が1,500mくらいになるようにして / 経由地2を外して / マークAは避けて"></textarea>
+      <button id="send">送信</button>
+    </div>
+  </div>
+</aside>
+<div id="map"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n.toLocaleString("ja-JP");
+
+// ダブルクリックは地点の追加に使うので、ズームには使わない
+const map = L.map("map", { doubleClickZoom: false }).setView([35.72, 139.25], 11);
+const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+}).addTo(map);
+const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
+  maxNativeZoom: 18,
+  maxZoom: 19,
+  attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>',
+});
+L.control.layers({ "地図": street, "航空写真": photo }, null, { collapsed: false }).addTo(map);
+map.attributionControl.addAttribution('routing: <a href="https://brouter.de">BRouter</a>');
+const lines = L.layerGroup().addTo(map);
+const markers = L.layerGroup().addTo(map);
+
+// 地点は {lat, lon, name?}。地図とAIの両方で S / 1, 2, ... / G / A, B, ... のラベルで呼ぶ
+let start = null, goal = null, vias = [];
+let pins = [];        // AIへの依頼で「ここ」と指すためのマーク {label, lat, lon, name?}
+let route = null;     // {coords: [[lat, lon, ele]], stats}
+let history = [];     // AIとの会話 {role, content}
+let busy = false, routeSeq = 0;
+let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
+let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m)}
+// 交通量とトンネル回避は画面に出さず、AIへの依頼でだけ変えられる
+const DEFAULT_PREFS = { traffic: "very_low", avoid_tunnels: true, prefer_unpaved: false };
+const prefs = { ...DEFAULT_PREFS };
+
+// ---- 元に戻す ----
+
+const undoStack = [];
+
+// 地点や条件を変える直前に呼ぶ
+function checkpoint() {
+  undoStack.push({ start, goal, vias: [...vias], pins: [...pins], prefs: { ...prefs }, route: routePending ? null : route });
+  if (undoStack.length > 50) undoStack.shift();
+}
+
+function undo() {
+  if (busy || !undoStack.length) return; // AIがルートを書き換えている間は戻さない
+  const s = undoStack.pop();
+  ({ start, goal, vias, pins } = s);
+  Object.assign(prefs, s.prefs);
+  if (!s.route && start && goal) return reroute(); // ルートを控えていなかった状態は計算し直す
+  routeSeq++; // 計算中の結果で上書きされないようにする
+  routePending = false;
+  route = s.route;
+  setStatus("");
+  draw();
+}
+
+$("undo").onclick = undo;
+document.addEventListener("keydown", (e) => {
+  // 入力欄では文字入力の取り消しを優先する
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target.matches("input[type=search], textarea")) {
+    e.preventDefault();
+    undo();
+  }
+});
+
+// ルート上の地点を、ラベルと操作つきで順に並べる
+function entries() {
+  const list = [];
+  if (start) list.push({ p: start, cls: "start", label: "S", move: (q) => (start = q), remove: () => (start = null) });
+  vias.forEach((p, i) => list.push({ p, cls: "via", label: String(i + 1), move: (q) => (vias[i] = q), remove: () => vias.splice(i, 1) }));
+  if (goal) list.push({ p: goal, cls: "goal", label: "G", move: (q) => (goal = q), remove: () => (goal = null) });
+  return list;
+}
+
+const icon = (label, cls) => L.divIcon({ className: "", html: `<div class="pt ${cls}">${label}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+
+function menu(actions) {
+  const el = document.createElement("div");
+  el.className = "menu";
+  for (const [label, fn] of actions) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => { map.closePopup(); fn(); };
+    el.append(b);
+  }
+  return el;
+}
+
+// ---- 描画 ----
+
+function draw() {
+  lines.clearLayers();
+  markers.clearLayers();
+  if (route) {
+    const ll = route.coords.map(([lat, lon]) => [lat, lon]);
+    L.polyline(ll, { color: "#fff", weight: 8, opacity: 0.9, interactive: false }).addTo(lines);
+    L.polyline(ll, { color: "#4c3fe0", weight: 4, interactive: false }).addTo(lines);
+    // 見えない太い線でドラッグを受ける
+    L.polyline(ll, { opacity: 0, weight: 22, className: "route-hit" }).addTo(lines)
+      .on("mousedown", startRouteDrag)
+      .on("mousemove", (e) => prof && showAt(nearestIndex({ lat: e.latlng.lat, lon: e.latlng.lng }, 0, prof.pts)))
+      .on("mouseout", () => showAt());
+  }
+  for (const e of entries()) {
+    const m = L.marker([e.p.lat, e.p.lon], { icon: icon(e.label, e.cls), draggable: true, title: e.p.name ?? "" }).addTo(markers);
+    m.on("dragend", () => {
+      const q = m.getLatLng();
+      checkpoint();
+      e.move({ lat: q.lat, lon: q.lng });
+      reroute();
+    });
+    m.bindPopup(() => menu([["この地点を削除", () => { checkpoint(); e.remove(); reroute(); }]]));
+  }
+  pins.forEach((p, i) => {
+    L.marker([p.lat, p.lon], { icon: icon(p.label, "pin"), title: p.name ?? "" }).addTo(markers)
+      .bindPopup(() => menu([["マークを外す", () => { checkpoint(); pins.splice(i, 1); draw(); }]]));
+  });
+  drawSide();
+}
+
+function drawSide() {
+  $("wps").replaceChildren(...entries().map((e) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="pt ${e.cls}">${e.label}</span><span class="name"></span><button class="x" aria-label="削除">×</button>`;
+    li.querySelector(".name").textContent = e.p.name ?? `${e.p.lat.toFixed(4)}, ${e.p.lon.toFixed(4)}`;
+    li.querySelector("button").onclick = () => { checkpoint(); e.remove(); reroute(); };
+    return li;
+  }));
+  $("wphint").hidden = Boolean(start && goal);
+  $("undo").disabled = !undoStack.length;
+
+  $("unpaved").checked = prefs.prefer_unpaved;
+  const changed = [];
+  if (prefs.traffic !== DEFAULT_PREFS.traffic) changed.push(prefs.traffic === "low" ? "交通量は少なめ" : "交通量は気にしない");
+  if (!prefs.avoid_tunnels) changed.push("トンネルを避けない");
+  $("prefnote").textContent = changed.length ? `AIへの依頼で変更中: ${changed.join("、")}` : "";
+
+  const s = route?.stats;
+  $("s-dist").textContent = s ? `${s.distance_km} km` : "-";
+  $("s-asc").textContent = s ? `${fmt(s.ascent_m)} m` : "-";
+  $("s-tun").textContent = s ? (s.tunnels.length ? `${s.tunnels.length}か所 ${fmt(s.tunnel_m)} m` : "なし") : "-";
+  $("s-unp").textContent = s ? `${s.unpaved_km} km` : "-";
+  $("s-busy").textContent = s ? `${s.busy_road_km} km` : "-";
+  $("gpx").disabled = !route;
+  drawProfile();
+
+  $("pins").replaceChildren(...pins.map((p, i) => {
+    const chip = document.createElement("span");
+    chip.innerHTML = `マーク${p.label}<button class="x" aria-label="マーク${p.label}を外す">×</button>`;
+    chip.querySelector("button").onclick = () => { checkpoint(); pins.splice(i, 1); draw(); };
+    return chip;
+  }));
+}
+
+const hoverDot = L.circleMarker([0, 0], { radius: 6, color: "#fff", weight: 2, fillColor: "#1d2433", fillOpacity: 1, interactive: false });
+
+// 標高プロファイルのi番目の点を、プロファイル上の縦線と地図上の丸印の両方で示す。iを省くと消す
+function showAt(i) {
+  const on = prof && i != null;
+  $("profile-cursor").style.display = on ? "" : "none";
+  $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m` : "";
+  if (!on) return hoverDot.remove();
+  const x = (prof.xs[i] / prof.xs.at(-1)) * 600;
+  $("profile-cursor").setAttribute("x1", x);
+  $("profile-cursor").setAttribute("x2", x);
+  hoverDot.setLatLng(prof.pts[i]).addTo(map);
+}
+
+$("profile").addEventListener("pointermove", (e) => {
+  if (!prof) return;
+  const box = $("profile").getBoundingClientRect();
+  const target = ((e.clientX - box.left) / box.width) * prof.xs.at(-1);
+  const i = prof.xs.findIndex((x) => x >= target);
+  showAt(i < 0 ? prof.xs.length - 1 : i);
+});
+$("profile").addEventListener("pointerleave", () => showAt());
+
+function drawProfile() {
+  prof = null;
+  showAt();
+  const pts = (route?.coords ?? []).filter((c) => c[2] != null);
+  if (pts.length < 2) {
+    $("profile-path").setAttribute("d", "");
+    $("s-ele").textContent = "-";
+    return;
+  }
+  let dist = 0;
+  const xs = pts.map((c, i) => (i ? (dist += map.distance(pts[i - 1], c)) : 0));
+  const eles = pts.map((c) => c[2]);
+  const lo = Math.min(...eles), hi = Math.max(...eles);
+  const y = (e) => (96 - ((e - lo) / (hi - lo || 1)) * 90).toFixed(1);
+  const d = pts.map((c, i) => `${i ? "L" : "M"}${((xs[i] / dist) * 600).toFixed(1)} ${y(c[2])}`).join("");
+  $("profile-path").setAttribute("d", `${d}L600 100L0 100Z`);
+  $("s-ele").textContent = `${fmt(Math.round(lo))}〜${fmt(Math.round(hi))} m`;
+  prof = { pts, xs };
+}
+
+function setStatus(text, isError = false) {
+  $("status").textContent = text;
+  $("status").className = isError ? "err" : "";
+}
+
+// ---- ルート編集 ----
+
+async function reroute() {
+  const seq = ++routeSeq;
+  routePending = Boolean(start && goal);
+  if (!routePending) {
+    route = null;
+    setStatus("");
+    return draw();
+  }
+  draw();
+  setStatus("ルートを計算中…");
+  try {
+    const r = await fetch("/api/route", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ waypoints: [start, ...vias, goal], prefs }),
+    });
+    const j = await r.json();
+    if (seq !== routeSeq) return;
+    if (!r.ok) throw new Error(j.error);
+    route = j;
+    setStatus("");
+  } catch (e) {
+    if (seq !== routeSeq) return;
+    route = null;
+    setStatus(e.message, true);
+  }
+  routePending = false;
+  draw();
+}
+
+// ルート上でpに最も近い点の番号
+function nearestIndex(p, from = 0, coords = route.coords) {
+  const k = Math.cos((p.lat * Math.PI) / 180);
+  let best = from, bestD = Infinity;
+  for (let i = from; i < coords.length; i++) {
+    const d = (coords[i][0] - p.lat) ** 2 + ((coords[i][1] - p.lon) * k) ** 2;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+
+// 経由地pを、いまのルート上でnearに最も近い位置の順番に入れる。ルートが未計算なら末尾に足す
+// defer: 同じ道を往復するルートでは挿入位置がずれることがある。それが問題になったら区間ごとに経路を取得して判定する
+function addVia(p, near = p) {
+  checkpoint();
+  let n = vias.length;
+  if (route) {
+    const at = nearestIndex(near);
+    let from = 0;
+    n = 0;
+    for (const v of vias) {
+      from = nearestIndex(v, from);
+      if (from <= at) n++;
+    }
+  }
+  vias.splice(n, 0, p);
+  reroute();
+}
+
+function startRouteDrag(e) {
+  e.originalEvent.preventDefault();
+  map.dragging.disable();
+  const ghost = L.marker(e.latlng, { icon: icon("", "via"), interactive: false }).addTo(map);
+  let last = e;
+  const move = (ev) => { last = ev; ghost.setLatLng(ev.latlng); };
+  map.on("mousemove", move);
+  document.addEventListener("mouseup", () => {
+    map.off("mousemove", move);
+    ghost.remove();
+    map.dragging.enable();
+    if (last.containerPoint.distanceTo(e.containerPoint) < 5) return; // 動かしていなければ何もしない
+    // 順番はつかんだ場所で決め、座標は離した場所にする
+    addVia({ lat: last.latlng.lat, lon: last.latlng.lng }, { lat: e.latlng.lat, lon: e.latlng.lng });
+  }, { once: true });
+}
+
+// 地図のダブルクリックと検索結果の両方から開く、地点の使い道を選ぶメニュー
+function openMenu(latlng, name) {
+  const p = { lat: latlng.lat, lon: latlng.lng, ...(name && { name }) };
+  const actions = [
+    [start ? "スタートをここに変更" : "スタートにする", () => { checkpoint(); start = p; reroute(); }],
+    ["経由地に追加", () => addVia(p)],
+    [goal ? "ゴールをここに変更" : "ゴールにする", () => { checkpoint(); goal = p; reroute(); }],
+  ];
+  if (pins.length < 10) {
+    actions.push(["AIに伝える地点としてマーク", () => {
+      const label = [..."ABCDEFGHIJ"].find((c) => !pins.some((q) => q.label === c));
+      checkpoint();
+      pins.push({ ...p, label });
+      draw();
+      $("msg").focus();
+    }]);
+  }
+  L.popup().setLatLng(latlng).setContent(menu(actions)).openOn(map);
+}
+
+map.on("dblclick", (e) => openMenu(e.latlng));
+
+$("unpaved").onchange = (e) => { checkpoint(); prefs.prefer_unpaved = e.target.checked; reroute(); };
+
+$("clear").onclick = () => {
+  checkpoint();
+  start = goal = null;
+  vias = [];
+  pins = [];
+  Object.assign(prefs, DEFAULT_PREFS);
+  reroute();
+};
+
+// ---- 場所の検索 ----
+
+$("search").onsubmit = async (e) => {
+  e.preventDefault();
+  const query = $("q").value.trim();
+  if (!query) return;
+  const note = (text) => {
+    const li = document.createElement("li");
+    li.className = "note";
+    li.textContent = text;
+    $("results").replaceChildren(li);
+  };
+  note("検索中…");
+  try {
+    const r = await fetch("/api/geocode", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    if (!j.results.length) return note("見つかりませんでした。");
+    const show = (res) => {
+      const at = L.latLng(res.lat, res.lon);
+      map.setView(at, Math.max(map.getZoom(), 14));
+      openMenu(at, res.name.split(",")[0]);
+    };
+    $("results").replaceChildren(...j.results.map((res) => {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.textContent = b.title = res.name;
+      b.onclick = () => show(res);
+      li.append(b);
+      return li;
+    }));
+    show(j.results[0]);
+  } catch (err) {
+    note(err.message);
+  }
+};
+
+// ---- GPX ----
+
+$("gpx").onclick = () => {
+  const name = `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
+  const pts = route.coords
+    .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
+    .join("\n");
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="cycling-planner" xmlns="http://www.topografix.com/GPX/1/1">
+<metadata><name>${name}</name></metadata>
+<trk><name>${name}</name><trkseg>
+${pts}
+</trkseg></trk>
+</gpx>
+`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml" }));
+  a.download = `${name.replaceAll(" ", "_")}.gpx`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+// ---- AIへの依頼 ----
+
+function bubble(cls, text) {
+  const el = document.createElement("div");
+  el.className = `b ${cls}`;
+  el.textContent = text;
+  $("log").append(el);
+  $("log").scrollTop = $("log").scrollHeight;
+  return el;
+}
+
+async function send() {
+  const text = $("msg").value.trim();
+  if (!text || busy) return;
+  busy = true;
+  $("send").disabled = true;
+  $("msg").value = "";
+  bubble("user", text);
+  history.push({ role: "user", content: text });
+  const steps = bubble("steps", "考え中…");
+  // AIが何か変える最初の1回だけ控えて、依頼1回分をまとめて元に戻せるようにする
+  let saved = false;
+  const save = () => { if (!saved) checkpoint(); saved = true; };
+
+  let sources = [];
+  const onEvent = (ev) => {
+    if (ev.type === "sources") {
+      sources = ev.sources;
+    } else if (ev.type === "step") {
+      steps.textContent += `\n${ev.text}`;
+    } else if (ev.type === "plan") {
+      // AIが試したルートをその都度地図に反映する
+      save();
+      routeSeq++; // 計算中の手動編集の結果で上書きされないようにする
+      routePending = false;
+      vias = [...ev.waypoints];
+      start = vias.shift();
+      goal = vias.pop();
+      Object.assign(prefs, ev.prefs);
+      route = ev.route;
+      setStatus("");
+      draw();
+      map.fitBounds(route.coords.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+    } else if (ev.type === "done") {
+      if (pins.length) save();
+      pins = [];
+      draw();
+      const reply = ev.reply || "ルートを更新しました。";
+      history.push({ role: "assistant", content: reply });
+      bubble("assistant", reply);
+      // ウェブ検索で見つかったページ
+      const links = sources.filter((s) => /^https?:\/\//.test(s.url)).map((s) => {
+        const a = document.createElement("a");
+        a.href = s.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = a.title = s.title;
+        return a;
+      });
+      if (links.length) bubble("sources", "ウェブ検索で見つかったページ").append(...links);
+    } else if (ev.type === "error") {
+      throw new Error(ev.message);
+    }
+    $("log").scrollTop = $("log").scrollHeight;
+  };
+
+  try {
+    const r = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: history,
+        points: entries().map((e) => ({ ...e.p, label: e.label })),
+        prefs,
+        pins,
+        stats: route?.stats ?? null,
+      }),
+    });
+    if (!r.ok) throw new Error((await r.json()).error);
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) onEvent(JSON.parse(buf.slice(0, i)));
+    }
+    if (history.at(-1).role === "user") throw new Error("応答が途中で切れました。");
+  } catch (e) {
+    history.pop(); // 失敗した依頼は会話履歴に残さない
+    bubble("error", e.message);
+  }
+  busy = false;
+  $("send").disabled = false;
+}
+
+$("send").onclick = send;
+$("msg").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    send();
+  }
+});
+
+draw();
+</script>
+</body>
+</html>

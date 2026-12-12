@@ -1,0 +1,80 @@
+# Cycling Route Planner
+
+スタート・経由地・ゴールを置くと、車通りが少なくトンネルを避けた自転車向けのルートを地図に表示するプロトタイプです。ルートはドラッグで修正でき、AI（Claude）への依頼でも調整できます。
+
+## できること
+
+- 地図のダブルクリックか場所の検索で地点を置き、ルートを自動計算する
+- マーカーやルートの線をドラッグして修正する（元に戻すは ⌘Z / Ctrl+Z）
+- 「獲得標高を1,500mくらいに」「未舗装の林道を入れて」「経由地2を外して」のようにAIへ依頼する
+- 標高プロファイルと地図を連動して確認する
+- GPXで保存し、Garmin Connectに取り込む
+
+歩道・登山道・階段は通りません。交通量の少ない道の優先とトンネル回避は既定で有効で、AIへの依頼で変えられます。
+
+## 必要なもの
+
+- Node.js 22以上
+- Docker
+- AnthropicのAPIキー
+
+## セットアップ
+
+```bash
+npm install
+```
+
+`.env` を作り、APIキーを書きます。
+
+```
+ANTHROPIC_API_KEY=...
+```
+
+経路計算用の地図データ（日本全域、約350MB）を取得し、BRouterを起動します。
+
+```bash
+./brouter/download-segments.sh
+```
+
+```bash
+docker compose up -d
+```
+
+峠と林道の一覧を作ります。日本全体のOpenStreetMapデータ（約2.4GB）をダウンロードするので時間がかかります。省略しても動きますが、AIが峠・林道の検索を使えません。
+
+```bash
+./features/build.sh
+```
+
+サーバーを起動して http://localhost:5173 を開きます。
+
+```bash
+npm start
+```
+
+## 構成
+
+| ファイル | 役割 |
+|---|---|
+| `index.html` | 画面（Leaflet） |
+| `server.js` | APIサーバー。経路計算の中継、場所の検索、Claudeとのやり取り |
+| `profile.brf` | BRouterの経路プロファイル。編集後は `docker compose restart` |
+| `compose.yaml`, `brouter/` | BRouterのコンテナと地図データの取得 |
+| `features/` | 峠・林道の一覧（`features.json`）の生成 |
+| `docs/aws-hosting.md` | AWSで動かす際の検討事項 |
+
+地図データと一覧は、同じスクリプトを再実行すると更新分だけ取り直します。
+
+## 利用しているデータとソフトウェア
+
+- 地図と経路のデータ: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors（ODbL）
+- 経路計算: [BRouter](https://github.com/abrensch/brouter)。`profile.brf` は同梱の `trekking.brf` を元にしています
+- 航空写真と住所検索: 国土地理院
+- 場所の検索: Nominatim
+- OpenStreetMapの抽出データ: [Geofabrik](https://download.geofabrik.de/)
+
+OpenStreetMapのタイルとNominatimの公開サーバーは個人での試用を前提にしています。公開サービスとして動かす場合の変更点は `docs/aws-hosting.md` を参照してください。
+
+## ライセンス
+
+MIT

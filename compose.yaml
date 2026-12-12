@@ -1,0 +1,10 @@
+services:
+  brouter:
+    build: brouter
+    ports:
+      - "127.0.0.1:17777:17777"
+    volumes:
+      - ./brouter/segments4:/brouter/segments4:ro
+      - ./profile.brf:/brouter/profiles2/cycling.brf:ro
+      # profile.brf を編集したら docker compose restart で読み直す (ファイル単体のマウントは保存方法によって反映されない)
+    restart: unless-stopped
