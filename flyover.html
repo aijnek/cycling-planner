@@ -102,15 +102,26 @@ const bearingOf = (a, b) => {
   const x = Math.cos(a[0] * rad) * Math.sin(b[0] * rad) - Math.sin(a[0] * rad) * Math.cos(b[0] * rad) * Math.cos((b[1] - a[1]) * rad);
   return Math.atan2(y, x) / rad;
 };
-// 細かい曲がりでカメラが揺れないよう、前後の区間の向きを平均する
+// カメラの向き。九十九折りでも振れないよう、近くの曲がりではなく数百m〜1.5km先までの大まかな進行方向を使う
 function headingAt(d) {
+  const p = at(d);
   let sx = 0, sy = 0;
-  for (const [o, w] of [[0, 1], [100, 1], [200, 0.8], [300, 0.6], [400, 0.4]]) {
-    const b = bearingOf(at(d - 100 + o), at(d + o)) * rad;
+  for (const [ahead, w] of [[400, 0.5], [700, 1], [1000, 1], [1500, 0.7]]) {
+    const b = bearingOf(p, at(d + ahead)) * rad;
     sx += Math.sin(b) * w; sy += Math.cos(b) * w;
+  }
+  // ゴール手前で先の点がなくなったら、手前からの向きを使う
+  if (Math.hypot(sx, sy) < 1e-9 || total - d < 300) {
+    const b = bearingOf(at(d - 800), p) * rad;
+    sx += Math.sin(b); sy += Math.cos(b);
   }
   return Math.atan2(sx, sy) / rad;
 }
+// 地点pから向きbrgへdist(m)進んだ所 [lat, lon]
+const offset = (p, brg, dist) => {
+  const b = brg * rad, k = dist / R;
+  return [p[0] + (Math.cos(b) * k) / rad, p[1] + (Math.sin(b) * k) / rad / Math.cos(p[0] * rad)];
+};
 
 // ---- 地図 ----
 // 地理院の標高タイル (dem_png) を、MapLibreが読めるTerrarium形式に変換する
@@ -188,23 +199,56 @@ map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-
 }
 
 // ---- 再生 ----
-const VIEWS = { low: { zoom: 16, pitch: 72, ahead: 60 }, mid: { zoom: 15, pitch: 65, ahead: 150 }, high: { zoom: 13.8, pitch: 55, ahead: 400 } };
+// back: 自転車の後ろのカメラまでの距離, height: 自転車からのカメラの高さ (m)
+const VIEWS = { low: { back: 350, height: 170 }, mid: { back: 650, height: 380 }, high: { back: 1200, height: 800 } };
 let pos = 0;           // ルート上の位置 (m)
 let playing = false, last = 0;
 let camBearing = headingAt(0);
+let camLift = 0;       // 稜線に隠れないように足しているカメラの高さ (m)
+const MAX_TURN = 12;   // カメラが向きを変える速さの上限 (度/秒)
 
-function render(snap = false) {
+const ground = (ll, fallback = 0) => map.queryTerrainElevation({ lng: ll[1], lat: ll[0] }) ?? fallback;
+
+// 地点camの上から点pt (lat, lon, alt) を地形に隠されずに見るのに要るカメラの高さ。
+// 点のすぐ手前は道の切り通しなどで高くなりやすいので、手前1割は調べない
+function clearAlt(cam, pt) {
+  let need = -Infinity;
+  for (let i = 1; i <= 18; i++) {
+    const t = (i / 18) * 0.9;
+    const g = ground([cam[0] + (pt[0] - cam[0]) * t, cam[1] + (pt[1] - cam[1]) * t], -Infinity);
+    need = Math.max(need, (g + 10 - pt[2] * t) / (1 - t));
+  }
+  return need;
+}
+
+function render(snap = false, dt = 0) {
   const p = at(pos);
   map.getSource("rider").setData({ type: "Point", coordinates: [p[1], p[0]] });
   const view = VIEWS[$("view").value];
-  // 向きの変化は少しずつ追いかける。急に振れると酔いやすい
-  const target = headingAt(pos);
-  const diff = ((target - camBearing + 540) % 360) - 180;
-  camBearing = snap ? target : camBearing + diff * 0.06;
-  const c = at(pos + view.ahead); // 少し先を画面の中心にして、自転車の位置を画面の下寄りにする
-  // 下の操作パネルに自転車が隠れないよう、パネルの分だけ地図の中心を上にずらす
-  const padding = { top: 0, left: 0, right: 0, bottom: $("panel").offsetHeight + 12 };
-  map.jumpTo({ center: [c[1], c[0]], zoom: view.zoom, pitch: view.pitch, bearing: camBearing, padding });
+  const exag = Number($("exag").value);
+  // 向きはゆっくり、速さに上限をつけて追いかける。急に回ると酔いやすい
+  const want = headingAt(pos);
+  const diff = ((want - camBearing + 540) % 360) - 180;
+  if (snap) camBearing = want;
+  else {
+    const step = diff * (1 - Math.exp(-dt / 1.2));
+    camBearing += Math.max(-MAX_TURN * dt, Math.min(MAX_TURN * dt, step));
+  }
+  const riderAlt = ground(p, (p[2] ?? 0) * exag);
+  const camLL = offset(p, camBearing + 180, view.back);
+  // 自転車と、この先600mまでのルートが稜線に隠れないカメラの高さを探す
+  const targets = [0, 150, 300, 450, 600].map((o) => { const q = at(pos + o); return [q[0], q[1], ground(q, (q[2] ?? 0) * exag) + 3]; });
+  const base = Math.max(riderAlt + view.height, ground(camLL) + 80);
+  const need = Math.min(1200, Math.max(0, ...targets.map((t) => clearAlt(camLL, t) - base)));
+  // 上げるときは早めに、下げるときはゆっくり戻して、高さが上下に揺れないようにする
+  camLift = snap ? need : camLift + (need - camLift) * (1 - Math.exp(-dt / (need > camLift ? 0.5 : 3)));
+  const opts = map.calculateCameraOptionsFromTo(
+    { lng: camLL[1], lat: camLL[0] }, base + camLift,
+    { lng: p[1], lat: p[0] }, riderAlt,
+  );
+  // 自転車を、下の操作パネルを除いた範囲の中央より少し下に置く
+  const h = map.getContainer().clientHeight, panel = $("panel").offsetHeight + 12;
+  map.jumpTo({ ...opts, padding: { top: (h - panel) * 0.25, bottom: panel, left: 0, right: 0 } });
   $("seek").value = Math.round((pos / total) * 1000);
   $("profile-cursor").setAttribute("x1", (pos / total) * 600);
   $("profile-cursor").setAttribute("x2", (pos / total) * 600);
@@ -217,13 +261,14 @@ function frame(t) {
   last = t;
   pos += Number($("speed").value) * dt;
   if (pos >= total) { pos = total; setPlaying(false); }
-  render();
+  render(false, dt);
   if (playing) requestAnimationFrame(frame);
 }
 function setPlaying(on) {
   playing = on;
   $("play").textContent = on ? "一時停止" : pos >= total ? "最初から" : "再生";
   if (on) {
+    $("msg").textContent = "";
     if (pos >= total) { pos = 0; render(true); }
     last = performance.now();
     requestAnimationFrame(frame);
@@ -238,11 +283,12 @@ $("profile").onclick = (e) => {
   if (!playing) setPlaying(false);
 };
 $("view").onchange = () => render(true);
-$("exag").onchange = () => map.setTerrain({ source: "dem", exaggeration: Number($("exag").value) });
+$("exag").onchange = () => { map.setTerrain({ source: "dem", exaggeration: Number($("exag").value) }); render(true); };
 document.addEventListener("keydown", (e) => {
   if (e.key === " " && e.target.tagName !== "SELECT") { e.preventDefault(); setPlaying(!playing); }
 });
 
+window.flyover = { map, render, at, get pos() { return pos; }, set pos(v) { pos = v; } }; // 確認用
 map.on("load", () => {
   render(true);
   $("msg").textContent = "地形を読み込んでいます";
