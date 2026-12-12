@@ -602,6 +602,8 @@ $("search").onsubmit = async (e) => {
 
 // ---- GPX ----
 
+const VAGUE_NAME = /^(s|g|start|begin|finish|end|goal|スタート|ゴール)$/i; // 場所が分からないので使わない名前
+
 // GPXから座標を取り出す。トラックがなければルート (rte) を使う
 function readGpx(text) {
   const doc = new DOMParser().parseFromString(text, "application/xml");
@@ -616,10 +618,10 @@ function readGpx(text) {
   const trk = read("trkpt");
   const pts = trk.length ? trk : read("rtept");
   if (pts.length < 2) throw new Error("GPXファイルにルートがありません。");
-  // 端の名前は、端の点自身の名前か、100m以内で最も近いウェイポイント (wpt) の名前。「Start」のように場所が分からない名前は使わない
+  // 端の名前は、端の点自身の名前か、100m以内で最も近いウェイポイント (wpt) の名前。
   const nameOf = (el) => {
     const name = [...el.children].find((c) => c.localName === "name")?.textContent.trim();
-    return name && !/^(start|begin|finish|end|goal|スタート|ゴール)$/i.test(name) ? name : null;
+    return name && !VAGUE_NAME.test(name) ? name : null;
   };
   const els = doc.getElementsByTagNameNS("*", trk.length ? "trkpt" : "rtept");
   const wpts = [...doc.getElementsByTagNameNS("*", "wpt")].map((el) => ({ lat: +el.getAttribute("lat"), lon: +el.getAttribute("lon"), name: nameOf(el) }))
@@ -703,10 +705,16 @@ $("gpx").onclick = () => {
   const pts = route.coords
     .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
     .join("\n");
+  // スタートとゴールの名前は、線の端と同じ位置のウェイポイントとして入れる。取り込むときはreadGpxがこれを読む
+  const esc = (t) => t.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]);
+  const wpts = [[start, route.coords[0]], [goal, route.coords.at(-1)]]
+    .filter(([p]) => p.name && !VAGUE_NAME.test(p.name))
+    .map(([p, [lat, lon]]) => `<wpt lat="${lat}" lon="${lon}"><name>${esc(p.name)}</name></wpt>\n`)
+    .join("");
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="cycling-planner" xmlns="http://www.topografix.com/GPX/1/1">
 <metadata><name>${name}</name></metadata>
-<trk><name>${name}</name><trkseg>
+${wpts}<trk><name>${name}</name><trkseg>
 ${pts}
 </trkseg></trk>
 </gpx>
