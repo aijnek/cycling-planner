@@ -223,6 +223,8 @@ function menu(actions) {
 // ---- 描画 ----
 
 function draw() {
+  start = withPlaceName(start);
+  goal = withPlaceName(goal);
   lines.clearLayers();
   markers.clearLayers();
   if (route) {
@@ -617,6 +619,33 @@ function readGpx(text) {
   return { pts, sparse: !trk.length && pts.length <= 40 };
 }
 
+const placeNames = new Map(); // 取り込んだルートの端の地名 "lat,lon" -> name
+const placeKey = (p) => `${p.lat},${p.lon}`;
+
+function withPlaceName(p) {
+  const name = p && !p.name && placeNames.get(placeKey(p));
+  return name ? { ...p, name } : p;
+}
+
+// 取り込んだルートのスタートとゴールの地名を調べる。調べられなければ座標の表示のままにする
+async function namePlaces(points) {
+  for (const p of points) { // 公開サーバーへの同時アクセスを避けるため1つずつ
+    if (placeNames.has(placeKey(p))) continue;
+    try {
+      const r = await fetch("/api/reverse-geocode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lat: p.lat, lon: p.lon }),
+      });
+      if (!r.ok) continue;
+      placeNames.set(placeKey(p), (await r.json()).name);
+      draw();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
 $("import").onclick = () => $("gpxfile").click();
 
 $("gpxfile").onchange = async (e) => {
@@ -649,6 +678,7 @@ $("gpxfile").onchange = async (e) => {
     setPoints(sparse ? pts.map((_, i) => point(i)) : [point(0), point(pts.length - 1)]);
     map.fitBounds(pts.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
     reroute();
+    namePlaces([start, goal]);
   } catch (err) {
     setStatus(err.message, true);
   }
