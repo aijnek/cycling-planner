@@ -64,6 +64,7 @@
   :focus-visible { outline: 2px solid var(--route); outline-offset: 1px; }
   #map { height: 100%; }
   .route-hit { cursor: grab; }
+  #fit svg { vertical-align: middle; }
   .menu { display: grid; gap: 4px; }
   .menu button { text-align: left; }
   @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 45% 55%; } aside { order: 2; border-right: 0; border-top: 1px solid var(--line); } }
@@ -147,6 +148,18 @@ L.control.layers({ "地図": street, "航空写真": photo }, null, { collapsed:
 map.attributionControl.addAttribution('routing: <a href="https://brouter.de">BRouter</a>');
 const lines = L.layerGroup().addTo(map);
 const markers = L.layerGroup().addTo(map);
+
+// ルート全体が収まる位置とズームにする。ボタンはズームボタンのすぐ下に置く
+const fitRoute = () => map.fitBounds(route.coords.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+const fitControl = L.control({ position: "topleft" });
+fitControl.onAdd = () => {
+  const el = L.DomUtil.create("div", "leaflet-bar");
+  el.innerHTML = '<a id="fit" href="#" role="button" title="ルート全体を表示" aria-label="ルート全体を表示"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></a>';
+  L.DomEvent.disableClickPropagation(el); // 地図のダブルクリック (地点の追加) に伝えない
+  el.firstChild.onclick = (e) => { e.preventDefault(); if (route) fitRoute(); };
+  return el;
+};
+fitControl.addTo(map);
 
 // 地点は {lat, lon, name?, at?, out?}。地図とAIの両方で S / 1, 2, ... / G / A, B, ... のラベルで呼ぶ
 let start = null, goal = null, vias = [];
@@ -288,6 +301,8 @@ function drawSide() {
   $("s-unp").textContent = roads ? `${s.unpaved_km} km` : "-";
   $("s-busy").textContent = roads ? `${s.busy_road_km} km` : "-";
   $("gpx").disabled = !route;
+  $("fit").classList.toggle("leaflet-disabled", !route);
+  $("fit").setAttribute("aria-disabled", String(!route));
   drawProfile();
 
   $("pins").replaceChildren(...pins.map((p, i) => {
@@ -718,7 +733,7 @@ async function send() {
       nogos = route.nogos;
       setStatus(route.stats.no_go_areas_ignored ? NOGO_NOTE : "");
       draw();
-      map.fitBounds(route.coords.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+      fitRoute();
     } else if (ev.type === "done") {
       if (pins.length) save();
       pins = [];
