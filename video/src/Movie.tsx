@@ -65,7 +65,7 @@ const Plan: React.FC = () => {
   const F = useCurrentFrame(), f = 9 + F - 300; const d = A.data;
   return <>
     <Headline from={312} to={566}><Em>スタートとゴール</Em>を置くだけ</Headline>
-    <Headline from={566} to={722}><Em>車の少ない道</Em>を選び<Em>トンネル</Em>も避ける</Headline>
+    <Headline from={566} to={722}><Em>車の少ない道</Em>を選び、<Em>トンネル</Em>も避ける</Headline>
     <Headline from={722} to={900}>地図と<Em>標高</Em>が連動する</Headline>
     <Headline from={900} to={1346} note="応答の待ち時間は短縮しています" noteAt={[1180, 1346]}>AIに<Em>言葉で頼む</Em></Headline>
     <Headline from={1346} to={1536}><Em>峠</Em>を選んでルートを組み直す</Headline>
@@ -110,7 +110,7 @@ const Edit: React.FC = () => {
   return <>
     <Headline from={1800} to={2090}>もらった<Em>GPX</Em>を取り込んで</Headline>
     <Headline from={2090} to={2254}><Em color={C.orange}>変えたい所</Em>を引っぱるだけ</Headline>
-    <Headline from={2254} to={2538}><Em color={C.orange}>そこだけ</Em>計算し直し<span style={{marginLeft: 22}}>残りは元の線のまま</span></Headline>
+    <Headline from={2254} to={2538}><Em color={C.orange}>そこだけ</Em>計算し直し、残りは元の線のまま</Headline>
     <AppWindow name="s4" meta={B} f={f} keys={K4} overlay={(px, z) => <>
       {f > 86 && f < 196 ? (() => {
         const p = prog(f, 88, 116), q = prog(f, 160, 180, Easing.in(Easing.cubic)); const [x0, y0] = px([303, 30]), [x1, y1] = [980, 400];
@@ -169,7 +169,7 @@ const Save: React.FC = () => {
   const F = useCurrentFrame(), f = 836 + F - 3150; const at = 876;
   const p = prog(f, at + 4, at + 40, inout), c = prog(f, at - 6, at + 26), land = prog(f, at + 36, at + 46);
   return <>
-    <Headline from={3168} to={3288}><Em>GPX</Em>を保存してサイコンで走る</Headline>
+    <Headline from={3168} to={3288}><Em>GPX</Em>を保存して、サイコンで走る</Headline>
     <AppWindow name="s4" meta={B} f={f} keys={K4} overlay={(px) => {
       const [x0, y0] = px([199, 650]);
       const x = x0 + (1270 - x0) * p, y = y0 + (430 - y0) * p - Math.sin(p * Math.PI) * 170;
@@ -194,7 +194,7 @@ const End: React.FC = () => {
       <div style={{fontWeight: 700, fontSize: 52, marginTop: 22, ...a(1)}}>言葉で直せる自転車のルートプランナー</div>
     </AbsoluteFill>
     <div style={{position: 'absolute', left: 0, right: 0, bottom: 40, textAlign: 'center', fontWeight: 400, fontSize: 20, lineHeight: 1.65, color: 'rgba(255,255,255,.86)', opacity: prog(F, 3350, 3380)}}>
-      地図 © OpenStreetMap contributors ・ 経路計算 BRouter ・ 写真と標高と地名は国土地理院の地理院タイルを加工して作成<br />
+      地図 © OpenStreetMap contributors ・ 経路計算 BRouter ・ 写真、標高、地名は国土地理院の地理院タイルを加工して作成<br />
       データソース：Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）
     </div>
   </AbsoluteFill>;
