@@ -17,7 +17,8 @@
   h1 { font-size: 15px; margin: 0; }
   h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
   #search { display: flex; gap: 6px; margin-bottom: 6px; }
-  #q { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+  #q, #routename { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+  #rname { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; white-space: nowrap; }
   #results { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 2px; }
   #results button { width: 100%; text-align: left; border: 0; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
   #results li.note { color: var(--muted); font-size: 12.5px; padding: 3px 6px; }
@@ -102,6 +103,7 @@
     </section>
     <section>
       <h2>ルート情報</h2>
+      <label id="rname">ルート名<input id="routename" type="text" maxlength="80" autocomplete="off"></label>
       <dl>
         <div><dt>距離</dt><dd id="s-dist">-</dd></div>
         <div><dt>獲得標高</dt><dd id="s-asc">-</dd></div>
@@ -176,6 +178,8 @@ let nogos = [];       // 通行禁止エリアの中心 {lat, lon}。半径はNO
 const NOGO_RADIUS_M = 50, NOGO_MAX = 20; // server.jsと同じ値
 const NOGO_NOTE = "通行禁止を避ける経路が見つからないため、通行禁止を無視して計算しました。";
 let route = null;     // {coords: [[lat, lon, ele]], stats, wpIndex?, waypoints?}
+let routeName = "";   // GPXに保存するルート名。空なら保存するときに日付と距離から付ける
+const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
@@ -190,14 +194,14 @@ const undoStack = [];
 
 // 地点や条件を変える直前に呼ぶ
 function checkpoint() {
-  undoStack.push({ start, goal, vias: [...vias], pins: [...pins], nogos: [...nogos], prefs: { ...prefs }, track, route: routePending ? null : route });
+  undoStack.push({ start, goal, vias: [...vias], pins: [...pins], nogos: [...nogos], prefs: { ...prefs }, track, routeName, route: routePending ? null : route });
   if (undoStack.length > 50) undoStack.shift();
 }
 
 function undo() {
   if (busy || !undoStack.length) return; // AIがルートを書き換えている間は戻さない
   const s = undoStack.pop();
-  ({ start, goal, vias, pins, nogos, track } = s);
+  ({ start, goal, vias, pins, nogos, track, routeName } = s);
   Object.assign(prefs, s.prefs);
   if (!s.route && start && goal) return reroute(); // ルートを控えていなかった状態は計算し直す
   routeSeq++; // 計算中の結果で上書きされないようにする
@@ -346,6 +350,8 @@ function drawSide() {
   $("s-unp").textContent = roads ? `${s.unpaved_km} km` : "-";
   $("s-busy").textContent = roads ? `${s.busy_road_km} km` : "-";
   $("gpx").disabled = !route;
+  if (document.activeElement !== $("routename")) $("routename").value = routeName; // 入力中は書き換えない
+  $("routename").placeholder = route ? defaultRouteName() : "";
   $("fit").classList.toggle("leaflet-disabled", !route);
   $("fit").setAttribute("aria-disabled", String(!route));
   drawProfile();
@@ -611,6 +617,7 @@ $("clear").onclick = () => {
   pins = [];
   track = null;
   nogos = [];
+  routeName = "";
   Object.assign(prefs, DEFAULT_PREFS);
   reroute();
 };
@@ -662,6 +669,8 @@ $("search").onsubmit = async (e) => {
 
 const VAGUE_NAME = /^(s|g|start|begin|finish|end|goal|スタート|ゴール)$/i; // 場所が分からないので使わない名前
 
+const OWN_DEFAULT_NAME = /^Route \d{4}-\d{2}-\d{2} [\d.]+km$/; // 名前を付けずに保存したときの名前。日付と距離が古くなるので引き継がない
+
 // GPXから座標を取り出す。トラックがなければルート (rte) を使う
 function readGpx(text) {
   const doc = new DOMParser().parseFromString(text, "application/xml");
@@ -693,7 +702,12 @@ function readGpx(text) {
   const ownName = (type) => own.find((p) => p.type === type)?.raw;
   const endNames = [ownName("start") ?? endName(els[0], pts[0]), ownName("goal") ?? endName(els[els.length - 1], pts.at(-1))];
   const vias = own.filter((p) => p.type === "via").map((p) => ({ lat: p.lat, lon: p.lon, name: p.raw }));
-  return { pts, sparse: !trk.length && pts.length <= 40, endNames, vias };
+  // ルート名は線 (trkかrte) の名前、なければファイル全体 (metadata) の名前
+  const name = [trk.length ? "trk" : "rte", "metadata"].map((tag) => {
+    const el = doc.getElementsByTagNameNS("*", tag)[0];
+    return el && childText(el, "name");
+  }).find(Boolean) ?? "";
+  return { pts, sparse: !trk.length && pts.length <= 40, endNames, vias, name: OWN_DEFAULT_NAME.test(name) ? "" : name.slice(0, 80) };
 }
 
 const placeNames = new Map(); // 取り込んだルートの端の地名 "lat,lon" -> name
@@ -729,7 +743,7 @@ $("gpxfile").onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    let { pts, sparse, endNames, vias: named } = readGpx(await file.text());
+    let { pts, sparse, endNames, vias: named, name } = readGpx(await file.text());
     // 長い直線の途中でも変更の端を置けるように、50mを超える間隔は点で埋める
     if (!sparse) {
       pts = pts.flatMap((c, i) => {
@@ -749,6 +763,7 @@ $("gpxfile").onchange = async (e) => {
       });
     }
     checkpoint();
+    routeName = name;
     // 点の少ないルート (rte) は曲がり角だけの一覧なので、経由地として道をつなぐ
     track = sparse ? null : pts;
     const point = (at, name) => ({ lat: pts[at][0], lon: pts[at][1], ...(!sparse && { at }), ...(name && { name }) });
@@ -773,8 +788,17 @@ $("gpxfile").onchange = async (e) => {
   e.target.value = ""; // 同じファイルをもう一度選べるようにする
 };
 
+$("routename").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) e.target.blur(); };
+$("routename").onchange = (e) => {
+  const name = (e.target.value = e.target.value.trim());
+  if (name === routeName) return;
+  checkpoint();
+  routeName = name;
+  drawSide();
+};
+
 $("gpx").onclick = () => {
-  const name = `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
+  const name = routeName || defaultRouteName();
   const pts = route.coords
     .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
     .join("\n");
@@ -789,15 +813,15 @@ $("gpx").onclick = () => {
   }).join("");
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="cycling-planner" xmlns="http://www.topografix.com/GPX/1/1">
-<metadata><name>${name}</name></metadata>
-${wpts}<trk><name>${name}</name><trkseg>
+<metadata><name>${esc(name)}</name></metadata>
+${wpts}<trk><name>${esc(name)}</name><trkseg>
 ${pts}
 </trkseg></trk>
 </gpx>
 `;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml" }));
-  a.download = `${name.replaceAll(" ", "_")}.gpx`;
+  a.download = `${name.replace(/[ \\/:*?"<>|]/g, "_")}.gpx`;
   a.click();
   URL.revokeObjectURL(a.href);
 };
