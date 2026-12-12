@@ -93,10 +93,22 @@
   #fit svg { vertical-align: middle; }
   .menu { display: grid; gap: 4px; }
   .menu button { text-align: left; }
-  @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 35% auto minmax(0, 1fr); } #map, #info { grid-column: 1; } aside { grid-row: 3; border-right: 0; border-top: 1px solid var(--line); } #chat { flex-basis: 60%; } }
+  #tabs { display: none; }
+  /* 狭い画面では地図の下を地点・ルート情報・AIのタブで切り替え、選んだ1つに残りの高さを全部使う */
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 42% auto minmax(0, 1fr); }
+    #map { grid-area: 1 / 1; }
+    #tabs { grid-area: 2 / 1; display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fff; }
+    #tabs button { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; padding: 8px 0; color: var(--muted); }
+    #tabs button[aria-selected=true] { color: var(--route); border-bottom-color: var(--route); font-weight: 600; }
+    aside, #info { grid-area: 3 / 1; border: 0; }
+    #info { align-content: start; overflow-y: auto; }
+    #top { flex: 1; }
+    body[data-tab=info] aside, body:not([data-tab=info]) #info, body:not([data-tab=points]) #top, body:not([data-tab=chat]) #chat { display: none; }
+  }
 </style>
 </head>
-<body>
+<body data-tab="points">
 <aside>
   <div id="top">
     <section class="row" style="justify-content: space-between">
@@ -130,6 +142,11 @@
   </div>
 </aside>
 <div id="map"></div>
+<div id="tabs" role="tablist">
+  <button role="tab" data-tab="points" aria-controls="top" aria-selected="true">地点</button>
+  <button role="tab" data-tab="info" aria-controls="info" aria-selected="false">ルート情報</button>
+  <button role="tab" data-tab="chat" aria-controls="chat" aria-selected="false">AI</button>
+</div>
 <section id="info" aria-label="ルート情報">
   <div id="summary">
     <dl>
@@ -179,6 +196,13 @@ const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z
 });
 L.control.layers({ "地図": street, "航空写真": photo }, null, { collapsed: false }).addTo(map);
 map.attributionControl.addAttribution('routing: <a href="https://brouter.de">BRouter</a>');
+// 狭い画面で地図の下に出す内容を切り替える
+$("tabs").onclick = (e) => {
+  const tab = e.target.dataset.tab;
+  if (!tab) return;
+  document.body.dataset.tab = tab;
+  for (const b of $("tabs").children) b.setAttribute("aria-selected", String(b === e.target));
+};
 // 下のルート情報の高さが変わると地図の高さも変わるので、Leafletに伝える
 new ResizeObserver(() => map.invalidateSize()).observe($("map"));
 const lines = L.layerGroup().addTo(map);
