@@ -71,6 +71,13 @@
   :focus-visible { outline: 2px solid var(--route); outline-offset: 1px; }
   #map { height: 100%; }
   .route-hit { cursor: grab; }
+  #map.placing { cursor: none; } /* 次に置く地点のマーカーをカーソルの代わりに見せる */
+  .leaflet-marker-draggable { cursor: grab; }
+  .leaflet-marker-draggable .pt { transition: transform .1s; }
+  .leaflet-marker-draggable:hover .pt { transform: scale(1.2); }
+  .pt.slot { background: none; box-shadow: none; border-style: dashed; } /* まだ置いていないスタートとゴール */
+  .pt.slot.start { border-color: #1a7f37; color: #1a7f37; } .pt.slot.goal { border-color: #cf222e; color: #cf222e; }
+  .pick .leaflet-popup-content { margin: 8px 10px; }
   #fit svg { vertical-align: middle; }
   .menu { display: grid; gap: 4px; }
   .menu button { text-align: left; }
@@ -97,7 +104,6 @@
       <ul id="results" aria-live="polite"></ul>
       <ol id="wps"></ol>
       <ul id="nogos"></ul>
-      <p class="hint" id="wphint">地図をダブルクリックするか場所を検索して、スタート・経由地・ゴール・通行禁止（×印）を置きます。マーカーやルートの線はドラッグで動かせます。ルートの線をドラッグすると、つかんだ場所も通行禁止になります。</p>
     </section>
     <section id="prefs" hidden>
       <h2>ルートの条件</h2>
@@ -142,7 +148,7 @@
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("ja-JP");
 
-// ダブルクリックは地点の追加に使うので、ズームには使わない
+// クリックは地点の追加に使う。ダブルクリックでのズームは、1回目のクリックで地点が置かれてしまうので使わない
 const map = L.map("map", { doubleClickZoom: false }).setView([35.72, 139.25], 11);
 const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
@@ -164,7 +170,7 @@ const fitControl = L.control({ position: "topleft" });
 fitControl.onAdd = () => {
   const el = L.DomUtil.create("div", "leaflet-bar");
   el.innerHTML = '<a id="fit" href="#" role="button" title="ルート全体を表示" aria-label="ルート全体を表示"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></a>';
-  L.DomEvent.disableClickPropagation(el); // 地図のダブルクリック (地点の追加) に伝えない
+  L.DomEvent.disableClickPropagation(el); // 地図のクリック (地点の追加) に伝えない
   el.firstChild.onclick = (e) => { e.preventDefault(); if (route) fitRoute(); };
   return el;
 };
@@ -252,15 +258,26 @@ function draw() {
   goal = withPlaceName(goal);
   lines.clearLayers();
   markers.clearLayers();
+  grip.remove();
+  placeGhost.setIcon(start ? icon("G", "goal") : icon("S", "start"));
+  if (start && goal) movePlaceGhost();
   if (route) {
     const ll = route.coords.map(([lat, lon]) => [lat, lon]);
-    L.polyline(ll, { color: "#fff", weight: 8, opacity: 0.9, interactive: false }).addTo(lines);
-    L.polyline(ll, { color: "#4c3fe0", weight: 4, interactive: false }).addTo(lines);
-    // 見えない太い線でドラッグを受ける
+    const casing = L.polyline(ll, { color: "#fff", weight: 8, opacity: 0.9, interactive: false }).addTo(lines);
+    const line = L.polyline(ll, { color: "#4c3fe0", weight: 4, interactive: false }).addTo(lines);
+    const thicken = (by) => { casing.setStyle({ weight: 8 + by }); line.setStyle({ weight: 4 + by }); };
+    // 見えない太い線でドラッグを受ける。カーソルを載せている間は線を太くし、つかめる場所に丸印を出す
     L.polyline(ll, { opacity: 0, weight: 22, className: "route-hit" }).addTo(lines)
       .on("mousedown", startRouteDrag)
-      .on("mousemove", (e) => prof && showAt(nearestIndex({ lat: e.latlng.lat, lon: e.latlng.lng }, 0, prof.pts)))
-      .on("mouseout", () => showAt());
+      .on("mouseover", () => thicken(3))
+      .on("mousemove", (e) => {
+        if (!map.dragging.enabled()) return; // 線を引っ張っている間は出さない
+        const at = { lat: e.latlng.lat, lon: e.latlng.lng };
+        const on = closestOnRoute(at);
+        grip.setLatLng([on.lat, on.lon]).addTo(map);
+        if (prof) showAt(nearestIndex(at, 0, prof.pts), false);
+      })
+      .on("mouseout", () => { thicken(0); grip.remove(); showAt(); });
   }
   for (const e of entries()) {
     const m = L.marker([e.p.lat, e.p.lon], { icon: icon(e.label, e.cls), draggable: true, title: e.p.name ?? "" }).addTo(markers);
@@ -291,7 +308,13 @@ function drawWps() {
   const key = currentWpsKey();
   if (key === wpsKey || $("wps").contains(document.activeElement?.closest("input"))) return;
   wpsKey = key;
-  $("wps").replaceChildren(...entries().map((e) => {
+  // まだ置いていないスタートとゴールは、点線の空欄で見せる
+  const slot = (cls, label, name) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="pt slot ${cls}" role="img" aria-label="${name}は未設定">${label}</span>`;
+    return li;
+  };
+  $("wps").replaceChildren(...(start ? [] : [slot("start", "S", "スタート")]), ...entries().map((e) => {
     const li = document.createElement("li");
     li.innerHTML = `<span class="pt ${e.cls}">${e.label}</span><input type="text" class="name" maxlength="80" autocomplete="off" title="クリックして名前を変更"><button class="x" aria-label="削除">×</button>`;
     const input = li.querySelector("input");
@@ -310,7 +333,7 @@ function drawWps() {
     };
     li.querySelector("button").onclick = () => { checkpoint(); e.remove(); reroute(); };
     return li;
-  }));
+  }), ...(goal ? [] : [slot("goal", "G", "ゴール")]));
 }
 
 // 入力中に地点が増えたり並びが変わったりしても、名前を付けようとした地点を位置で見つける
@@ -328,7 +351,6 @@ function renamePoint(e, name) {
 
 function drawSide() {
   drawWps();
-  $("wphint").hidden = Boolean(start && goal);
   $("nogos").replaceChildren(...nogos.map((_, i) => {
     const li = document.createElement("li");
     li.innerHTML = `<span class="pt nogo">×</span><span class="name">通行禁止${i + 1}</span><button class="x" aria-label="通行禁止${i + 1}を外す">×</button>`;
@@ -369,8 +391,11 @@ function drawSide() {
 
 const hoverDot = L.circleMarker([0, 0], { radius: 6, color: "#fff", weight: 2, fillColor: "#1d2433", fillOpacity: 1, interactive: false });
 
-// 標高プロファイルのi番目の点を、プロファイル上の縦線と地図上の丸印の両方で示す。iを省くと消す
-function showAt(i) {
+// ルートの線にカーソルを載せたとき、つかめる場所を示す丸印
+const grip = L.circleMarker([0, 0], { radius: 8, color: "#4c3fe0", weight: 3, fillColor: "#fff", fillOpacity: 1, interactive: false });
+
+// 標高プロファイルのi番目の点を、プロファイル上の縦線と地図上の丸印の両方で示す。iを省くと消す。dotがfalseなら地図上の丸印は出さない
+function showAt(i, dot = true) {
   const on = prof && i != null;
   $("profile-cursor").style.display = on ? "" : "none";
   $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m` : "";
@@ -378,7 +403,7 @@ function showAt(i) {
   const x = (prof.xs[i] / prof.xs.at(-1)) * 600;
   $("profile-cursor").setAttribute("x1", x);
   $("profile-cursor").setAttribute("x2", x);
-  hoverDot.setLatLng(prof.pts[i]).addTo(map);
+  if (dot) hoverDot.setLatLng(prof.pts[i]).addTo(map);
 }
 
 $("profile").addEventListener("pointermove", (e) => {
@@ -549,21 +574,41 @@ function addVia(p, near = p, avoid) {
   reroute();
 }
 
+let routeDragged = false; // ルートの線を引っ張って離した直後のクリックでは、地点を置かない
+
 function startRouteDrag(e) {
   e.originalEvent.preventDefault();
   map.dragging.disable();
-  const ghost = L.marker(e.latlng, { icon: icon("", "via"), interactive: false }).addTo(map);
+  grip.remove();
+  const grab = { lat: e.latlng.lat, lon: e.latlng.lng };
+  const from = closestOnRoute(grab);
+  // 引っ張っている間、離したときに置かれるものを見せる。カーソルの位置に経由地、つかんだ場所に通行禁止
+  const ghost = L.marker(e.latlng, { icon: icon("", "via"), interactive: false });
+  const band = L.polyline([], { color: "#4c3fe0", weight: 2, dashArray: "4 6", interactive: false });
+  const preview = L.layerGroup([band, ghost]);
+  if (nogos.length < NOGO_MAX) {
+    L.circle([from.lat, from.lon], { radius: NOGO_RADIUS_M, color: "#cf222e", weight: 1, interactive: false }).addTo(preview);
+    L.marker([from.lat, from.lon], { icon: icon(`×<b>${nogos.length + 1}</b>`, "nogo"), interactive: false, zIndexOffset: 1000 }).addTo(preview);
+  }
+  const moved = (ev) => ev.containerPoint.distanceTo(e.containerPoint) >= 5;
   let last = e;
-  const move = (ev) => { last = ev; ghost.setLatLng(ev.latlng); };
+  const move = (ev) => {
+    last = ev;
+    ghost.setLatLng(ev.latlng);
+    band.setLatLngs([[from.lat, from.lon], ev.latlng]);
+    if (moved(ev)) preview.addTo(map);
+    else preview.remove();
+  };
   map.on("mousemove", move);
   document.addEventListener("mouseup", () => {
     map.off("mousemove", move);
-    ghost.remove();
+    preview.remove();
     map.dragging.enable();
-    if (last.containerPoint.distanceTo(e.containerPoint) < 5) return; // 動かしていなければ何もしない
+    if (!moved(last)) return; // 動かしていなければ何もしない
+    routeDragged = true;
+    setTimeout(() => (routeDragged = false));
     // 順番はつかんだ場所で決め、座標は離した場所にする。つかんだ場所は通行禁止にして、元の道に戻る経路を防ぐ
-    const grab = { lat: e.latlng.lat, lon: e.latlng.lng };
-    addVia({ lat: last.latlng.lat, lon: last.latlng.lng }, grab, closestOnRoute(grab));
+    addVia({ lat: last.latlng.lat, lon: last.latlng.lng }, grab, from);
   }, { once: true });
 }
 
@@ -628,12 +673,43 @@ function palette(actions) {
   return el;
 }
 
-// 地図のダブルクリックと検索結果の両方から開く、地点の使い道を選ぶメニュー
+// 地図のクリックと検索結果の両方から開く、地点の使い道を選ぶメニュー
 function openMenu(latlng, name) {
-  L.popup().setLatLng(latlng).setContent(menu(pointActions(latlng, name).map(([, , title, fn]) => [title, fn]))).openOn(map);
+  L.popup({ closeButton: false, className: "pick" }).setLatLng(latlng).setContent(palette(pointActions(latlng, name))).openOn(map);
 }
 
-map.on("dblclick", (e) => openMenu(e.latlng));
+// スタートかゴールがまだ無い間は、次に置く地点のマーカーをカーソルに付けて見せる。atを省くと消す
+const placeGhost = L.marker([0, 0], { interactive: false, opacity: 0.6 });
+function movePlaceGhost(at) {
+  const on = Boolean(at) && !(start && goal);
+  map.getContainer().classList.toggle("placing", on);
+  if (on) placeGhost.setLatLng(at).addTo(map);
+  else placeGhost.remove();
+}
+// 地図を動かしている間と、ボタン・メニュー・マーカーの上では出さない
+map.on("mousemove", (e) => movePlaceGhost(!map.dragging.moving() && !e.originalEvent.target.closest(".leaflet-control, .leaflet-popup, .leaflet-marker-icon") ? e.latlng : null));
+map.on("mouseout", () => movePlaceGhost());
+
+// ダブルクリックの2回目が、1回目で置いたマーカーの削除メニューを開かないようにする
+map.getContainer().addEventListener("click", (e) => { if (e.detail > 1 && e.target.closest(".leaflet-marker-icon")) e.stopPropagation(); }, true);
+
+// 開いているメニューは地図のクリックで閉じる。そのクリックでは地点を置かない
+let popupOpen = false, closingPopup = false;
+map.on("popupopen popupclose", (e) => (popupOpen = e.type === "popupopen"));
+map.on("preclick", () => (closingPopup = popupOpen));
+map.on("click", (e) => {
+  if (routeDragged) return;
+  const ends = start && goal;
+  // ダブルクリックの2回目。1回目で置いた地点や開いたメニューを、そのまま残す
+  if (e.originalEvent.detail > 1) {
+    if (closingPopup && ends) openMenu(e.latlng);
+    return;
+  }
+  if (closingPopup) return;
+  // スタートとゴールはクリックした場所にそのまま置く。そろった後は使い道を選ぶ
+  if (ends) openMenu(e.latlng);
+  else setEnd(start ? "goal" : "start", { lat: e.latlng.lat, lon: e.latlng.lng });
+});
 
 $("clear").onclick = () => {
   checkpoint();
