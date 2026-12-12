@@ -40,7 +40,7 @@ const Open: React.FC = () => {
       <Bubble at={48} x={1150} y={430}>トンネルは避けて</Bubble>
       <Bubble at={86} x={1020} y={610}>経由地2を外して</Bubble>
       <AbsoluteFill style={{justifyContent: 'center', alignItems: 'center', fontFamily: FONT, fontWeight: 800, color: '#fff', textAlign: 'center', lineHeight: 1.32, textShadow: '0 4px 40px rgba(5,5,30,.6)', opacity: 1 - prog(f, 286, 298, Easing.in(Easing.cubic))}}>
-        <div style={{fontSize: 136, ...line(0)}}>言葉で直せる、</div>
+        <div style={{fontSize: 136, ...line(0)}}>言葉で直せる</div>
         <div style={{fontSize: 104, ...line(1)}}>自転車のルートプランナー</div>
       </AbsoluteFill>
       <Credit dark style={{right: 24, top: 1048, opacity: 0.85 * (1 - prog(f, 286, 298))}}>国土地理院の地理院タイルを加工して作成</Credit>
@@ -65,10 +65,10 @@ const Plan: React.FC = () => {
   const F = useCurrentFrame(), f = 9 + F - 300; const d = A.data;
   return <>
     <Headline from={312} to={566}><Em>スタートとゴール</Em>を置くだけ</Headline>
-    <Headline from={566} to={722}><Em>車の少ない道</Em>を選び、<Em>トンネル</Em>も避ける</Headline>
+    <Headline from={566} to={722}><Em>車の少ない道</Em>を選び<Em>トンネル</Em>も避ける</Headline>
     <Headline from={722} to={900}>地図と<Em>標高</Em>が連動する</Headline>
-    <Headline from={900} to={1346} note="応答の待ち時間は短縮しています" noteAt={[1180, 1346]}>AIに、<Em>言葉で頼む</Em></Headline>
-    <Headline from={1346} to={1536}><Em>峠</Em>を選んで、ルートを組み直す</Headline>
+    <Headline from={900} to={1346} note="応答の待ち時間は短縮しています" noteAt={[1180, 1346]}>AIに<Em>言葉で頼む</Em></Headline>
+    <Headline from={1346} to={1536}><Em>峠</Em>を選んでルートを組み直す</Headline>
     <Headline from={1536} to={1788}><Em>走る前の注意点</Em>も教えてくれる</Headline>
     <AppWindow name="s2s3" meta={A} f={f} keys={K23} hide={(f > 652 && f < 846) || f > 1226} overlay={(px) => <>
       <Ring px={px} r={d.stat[2]} p={inOut(f, 312, 328, 396, 408)} />
@@ -110,7 +110,7 @@ const Edit: React.FC = () => {
   return <>
     <Headline from={1800} to={2090}>もらった<Em>GPX</Em>を取り込んで</Headline>
     <Headline from={2090} to={2254}><Em color={C.orange}>変えたい所</Em>を引っぱるだけ</Headline>
-    <Headline from={2254} to={2538}><Em color={C.orange}>そこだけ</Em>計算し直し、残りは元の線のまま</Headline>
+    <Headline from={2254} to={2538}><Em color={C.orange}>そこだけ</Em>計算し直し<span style={{marginLeft: 22}}>残りは元の線のまま</span></Headline>
     <AppWindow name="s4" meta={B} f={f} keys={K4} overlay={(px, z) => <>
       {f > 86 && f < 196 ? (() => {
         const p = prog(f, 88, 116), q = prog(f, 160, 180, Easing.in(Easing.cubic)); const [x0, y0] = px([303, 30]), [x1, y1] = [980, 400];
@@ -140,7 +140,7 @@ const Fly: React.FC = () => {
   return <AbsoluteFill style={{clipPath: clip, opacity: 1 - prog(F, 3164, 3180, inout)}}>
     <Shot name={cut[0]} f={F - cut[1]} last={cut[3]} />
     <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(10,12,30,.74) 0, rgba(10,12,30,.5) 130px, rgba(10,12,30,0) 290px)', opacity: t * (1 - u)}} />
-    <div style={{position: 'absolute', left: 96, top: 52, fontFamily: FONT, fontWeight: 800, fontSize: 68, color: '#fff', textShadow: '0 2px 24px rgba(0,0,20,.5)', opacity: t * (1 - u), transform: `translateY(${(1 - t) * 34}px)`}}>走る前に、景色と起伏を3Dで確かめる</div>
+    <div style={{position: 'absolute', left: 96, top: 52, fontFamily: FONT, fontWeight: 800, fontSize: 68, color: '#fff', textShadow: '0 2px 24px rgba(0,0,20,.5)', opacity: t * (1 - u), transform: `translateY(${(1 - t) * 34}px)`}}>走る前に景色と起伏を3Dで確かめる</div>
   </AbsoluteFill>;
 };
 
@@ -169,7 +169,7 @@ const Save: React.FC = () => {
   const F = useCurrentFrame(), f = 836 + F - 3150; const at = 876;
   const p = prog(f, at + 4, at + 40, inout), c = prog(f, at - 6, at + 26), land = prog(f, at + 36, at + 46);
   return <>
-    <Headline from={3168} to={3288}><Em>GPX</Em>を保存して、サイコンで走る</Headline>
+    <Headline from={3168} to={3288}><Em>GPX</Em>を保存してサイコンで走る</Headline>
     <AppWindow name="s4" meta={B} f={f} keys={K4} overlay={(px) => {
       const [x0, y0] = px([199, 650]);
       const x = x0 + (1270 - x0) * p, y = y0 + (430 - y0) * p - Math.sin(p * Math.PI) * 170;
@@ -191,10 +191,10 @@ const End: React.FC = () => {
     <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(14,13,40,.62), rgba(14,13,40,.72))'}} />
     <AbsoluteFill style={{justifyContent: 'center', alignItems: 'center', paddingBottom: 70}}>
       <div style={{fontWeight: 800, fontSize: 132, letterSpacing: '-0.02em', textShadow: '0 4px 50px rgba(5,5,30,.6)', ...a(0)}}>Cycling Route Planner</div>
-      <div style={{fontWeight: 700, fontSize: 52, marginTop: 22, ...a(1)}}>言葉で直せる、自転車のルートプランナー</div>
+      <div style={{fontWeight: 700, fontSize: 52, marginTop: 22, ...a(1)}}>言葉で直せる自転車のルートプランナー</div>
     </AbsoluteFill>
     <div style={{position: 'absolute', left: 0, right: 0, bottom: 40, textAlign: 'center', fontWeight: 400, fontSize: 20, lineHeight: 1.65, color: 'rgba(255,255,255,.86)', opacity: prog(F, 3350, 3380)}}>
-      地図 © OpenStreetMap contributors ・ 経路計算 BRouter ・ 写真、標高、地名は国土地理院の地理院タイルを加工して作成<br />
+      地図 © OpenStreetMap contributors ・ 経路計算 BRouter ・ 写真と標高と地名は国土地理院の地理院タイルを加工して作成<br />
       データソース：Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）
     </div>
   </AbsoluteFill>;
