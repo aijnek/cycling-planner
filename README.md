@@ -37,6 +37,8 @@ npm install
 ANTHROPIC_API_KEY=...
 ```
 
+AIのモデルは既定で `claude-sonnet-5-5` です。変える場合は `.env` に `CLAUDE_MODEL=...` を足します。
+
 経路計算用の地図データ（日本全域、約350MB）を取得し、BRouterを起動します。
 
 ```bash
