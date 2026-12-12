@@ -119,6 +119,7 @@
       <p class="hint" id="trackhint" hidden>取り込んだルートは、動かした場所の前後だけを計算し直します。取り込んだままの区間の道路の情報は分からないため、トンネル・未舗装・幹線道路は表示しません。</p>
       <p id="status" role="status"></p>
       <div class="row" style="gap: 6px">
+        <button id="base" disabled title="いまのルートを、GPXとして取り込んだのと同じ状態にします。以後の変更は、動かした場所の前後だけを計算し直します">ベースとして保存</button>
         <button id="gpx" disabled>GPXを保存</button>
         <button id="clear">クリア</button>
       </div>
@@ -350,6 +351,8 @@ function drawSide() {
   $("s-unp").textContent = roads ? `${s.unpaved_km} km` : "-";
   $("s-busy").textContent = roads ? `${s.busy_road_km} km` : "-";
   $("gpx").disabled = !route;
+  // AIは送った時点の軌跡をもとにルートを返すので、応答を待つ間は軌跡を差し替えない
+  $("base").disabled = !route || routePending || busy;
   if (document.activeElement !== $("routename")) $("routename").value = routeName; // 入力中は書き換えない
   $("routename").placeholder = route ? defaultRouteName() : "";
   $("fit").classList.toggle("leaflet-disabled", !route);
@@ -739,53 +742,79 @@ async function namePlaces(points) {
 
 $("import").onclick = () => $("gpxfile").click();
 
+// 点の列ptsを新しい軌跡にして、変更がまだない状態にする。savedは途中の地点 {lat, lon, name?}
+function loadTrack({ pts, sparse = false, endNames, vias: saved }) {
+  // 長い直線の途中でも変更の端を置けるように、50mを超える間隔は点で埋める
+  if (!sparse) {
+    pts = pts.flatMap((c, i) => {
+      const prev = pts[i - 1];
+      const n = prev ? Math.ceil(map.distance(prev, c) / 50) : 1;
+      const at = (k, t) => (prev[k] == null || c[k] == null ? null : +(prev[k] + (c[k] - prev[k]) * t).toFixed(6));
+      return n < 2 ? [c] : [...Array.from({ length: n - 1 }, (_, j) => [0, 1, 2].map((k) => at(k, (j + 1) / n))), c];
+    });
+  }
+  // サーバーに送れる量 (15000点) に収まるまで、近すぎる点を間引く
+  for (let gap = 5; pts.length > 15000; gap *= 2) {
+    let last = pts[0];
+    pts = pts.filter((c, i) => {
+      const keep = !i || i === pts.length - 1 || map.distance(last, c) >= gap;
+      if (keep) last = c;
+      return keep;
+    });
+  }
+  // 点の少ないルート (rte) は曲がり角だけの一覧なので、経由地として道をつなぐ
+  track = sparse ? null : pts;
+  const point = (at, name) => ({ lat: pts[at][0], lon: pts[at][1], ...(!sparse && { at }), ...(name && { name }) });
+  const last = pts.length - 1;
+  const mids = [];
+  if (sparse) for (let i = 1; i < last; i++) mids.push(point(i));
+  else {
+    // 途中の地点は、線の上の同じ位置に置く
+    for (const v of saved.slice(0, 38)) {
+      const from = (mids.at(-1)?.at ?? 0) + 1;
+      if (from < last) mids.push(point(nearestIndex(v, from, pts.slice(0, last)), v.name));
+    }
+  }
+  // 端に名前があればそれを使い、なければ地名を調べる
+  setPoints([point(0, endNames[0]), ...mids, point(last, endNames[1])]);
+  reroute();
+  namePlaces([start, goal]);
+}
+
 $("gpxfile").onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    let { pts, sparse, endNames, vias: saved, name } = readGpx(await file.text());
-    // 長い直線の途中でも変更の端を置けるように、50mを超える間隔は点で埋める
-    if (!sparse) {
-      pts = pts.flatMap((c, i) => {
-        const prev = pts[i - 1];
-        const n = prev ? Math.ceil(map.distance(prev, c) / 50) : 1;
-        const at = (k, t) => (prev[k] == null || c[k] == null ? null : +(prev[k] + (c[k] - prev[k]) * t).toFixed(6));
-        return n < 2 ? [c] : [...Array.from({ length: n - 1 }, (_, j) => [0, 1, 2].map((k) => at(k, (j + 1) / n))), c];
-      });
-    }
-    // サーバーに送れる量 (15000点) に収まるまで、近すぎる点を間引く
-    for (let gap = 5; pts.length > 15000; gap *= 2) {
-      let last = pts[0];
-      pts = pts.filter((c, i) => {
-        const keep = !i || i === pts.length - 1 || map.distance(last, c) >= gap;
-        if (keep) last = c;
-        return keep;
-      });
-    }
+    const gpx = readGpx(await file.text());
     checkpoint();
-    routeName = name;
-    // 点の少ないルート (rte) は曲がり角だけの一覧なので、経由地として道をつなぐ
-    track = sparse ? null : pts;
-    const point = (at, name) => ({ lat: pts[at][0], lon: pts[at][1], ...(!sparse && { at }), ...(name && { name }) });
-    const last = pts.length - 1;
-    const mids = [];
-    if (sparse) for (let i = 1; i < last; i++) mids.push(point(i));
-    else {
-      // このアプリで保存した途中の地点は、線の上の同じ位置に戻す
-      for (const v of saved.slice(0, 38)) {
-        const from = (mids.at(-1)?.at ?? 0) + 1;
-        if (from < last) mids.push(point(nearestIndex(v, from, pts.slice(0, last)), v.name));
-      }
-    }
-    // GPXに名前があればそれを使い、なければ地名を調べる
-    setPoints([point(0, endNames[0]), ...mids, point(last, endNames[1])]);
-    map.fitBounds(pts.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
-    reroute();
-    namePlaces([start, goal]);
+    routeName = gpx.name;
+    map.fitBounds(gpx.pts.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+    loadTrack(gpx);
   } catch (err) {
     setStatus(err.message, true);
   }
   e.target.value = ""; // 同じファイルをもう一度選べるようにする
+};
+
+// 地点を、最も近い線の上の位置にして順に返す
+function pointsOnRoute() {
+  let from = 0;
+  return entries().map(({ p, cls }, i) => {
+    if (cls === "via") from = route.wpIndex?.[i] ?? nearestIndex(p, from);
+    const [lat, lon] = cls === "start" ? route.coords[0] : cls === "goal" ? route.coords.at(-1) : route.coords[from];
+    return { lat, lon, cls, ...(p.name && { name: p.name }) };
+  });
+}
+
+// いまのルートを、GPXとして取り込んだのと同じ状態にする。元のルートとの接続点は役目を終えるので消す
+$("base").onclick = () => {
+  const pts = pointsOnRoute();
+  checkpoint();
+  loadTrack({
+    pts: route.coords,
+    endNames: [pts[0].name, pts.at(-1).name],
+    vias: pts.slice(1, -1).filter((p) => p.name !== JOINT_NAME),
+  });
 };
 
 $("routename").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) e.target.blur(); };
@@ -805,13 +834,10 @@ $("gpx").onclick = () => {
   // 途中の地点と、名前のあるスタートとゴールを、最も近い線の上のウェイポイントとして入れる。取り込むときはreadGpxがtypeで見分ける。
   // 元のルートとの接続点の名前はこのアプリだけのものなので、typeだけで表す
   const esc = (t) => t.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]);
-  let from = 0;
-  const wpts = entries().map(({ p, cls }, i) => {
-    if (cls === "via") from = route.wpIndex?.[i] ?? nearestIndex(p, from);
-    const [lat, lon] = cls === "start" ? route.coords[0] : cls === "goal" ? route.coords.at(-1) : route.coords[from];
-    if (!p.name && cls !== "via") return "";
-    const joint = p.name === JOINT_NAME;
-    const label = p.name && !joint ? `<name>${esc(p.name)}</name>` : "";
+  const wpts = pointsOnRoute().map(({ lat, lon, name, cls }) => {
+    if (!name && cls !== "via") return "";
+    const joint = name === JOINT_NAME;
+    const label = name && !joint ? `<name>${esc(name)}</name>` : "";
     return `<wpt lat="${lat}" lon="${lon}">${label}<type>${joint ? "joint" : cls}</type></wpt>\n`;
   }).join("");
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
@@ -845,6 +871,7 @@ async function send() {
   if (!text || busy) return;
   busy = true;
   $("send").disabled = true;
+  $("base").disabled = true;
   $("msg").value = "";
   bubble("user", text);
   history.push({ role: "user", content: text });
@@ -931,6 +958,7 @@ async function send() {
   }
   busy = false;
   $("send").disabled = false;
+  drawSide();
 }
 
 $("send").onclick = send;
