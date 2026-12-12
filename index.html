@@ -816,7 +816,7 @@ $("base").onclick = () => {
 
 $("gpx").onclick = () => {
   const fallback = defaultRouteName();
-  const answer = prompt("保存するGPXの名前（ファイル名にも使います）", routeName || fallback);
+  const answer = prompt("保存するGPXの名前", routeName || fallback);
   if (answer === null) return; // キャンセルしたら保存しない
   const name = answer.trim().slice(0, 80) || fallback;
   // 日付と距離から付けた名前は古くなるので覚えない
