@@ -1,4 +1,5 @@
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -61,72 +62,95 @@ const isUnpaved = (t) =>
 // 通行禁止エリアは半径50mの円。小さいと並走する道で元の道筋に戻り、大きいと近くの交差点まで塞ぐ
 const NOGO_RADIUS_M = 50;
 
+// BRouterに経路を問い合わせる。経路がなければErrorを返し、接続できなければ投げる
+async function askBrouter(points, query) {
+  const lonlats = points.map((w) => `${w.lon},${w.lat}`).join("|");
+  const r = await fetch(`${BROUTER}?lonlats=${lonlats}&${query}&alternativeidx=0&format=geojson`, {
+    signal: AbortSignal.timeout(120_000),
+  }).catch((e) => {
+    if (e.cause?.code === "ECONNREFUSED") {
+      throw new Error("BRouterに接続できません。docker compose up -d で起動してください");
+    }
+    throw e;
+  });
+  const text = await r.text();
+  if (!r.ok || !text.startsWith("{")) return new Error(`経路を計算できませんでした: ${text.slice(0, 200)}`);
+  const feature = JSON.parse(text).features[0];
+  // messagesは「同じタグが続く区間」ごとの行
+  const [head, ...rows] = feature.properties.messages;
+  const col = (name) => head.indexOf(name);
+  const [iLon, iLat, iDist, iTags] = [col("Longitude"), col("Latitude"), col("Distance"), col("WayTags")];
+  return {
+    coords: feature.geometry.coordinates.map(([lon, lat, ele]) => [lat, lon, ele ?? null]),
+    props: feature.properties,
+    rows: rows.map((row) => ({
+      lat: row[iLat] / 1e6,
+      lon: row[iLon] / 1e6,
+      m: +row[iDist],
+      tags: Object.fromEntries(row[iTags].split(" ").map((t) => t.split("="))),
+    })),
+  };
+}
+
+const toKm = (m) => +(m / 1000).toFixed(1);
+
+// 「同じタグが続く区間」の列 [{m, tags, lat, lon}] を、タグ別の距離にまとめる。tagsがnullの区間は道路の情報が分からない
+function roadStats(rows) {
+  const sum = { unpaved: 0, busy: 0, unknown: 0 };
+  const byHighway = {};
+  const tunnels = [];
+  let inTunnel = false;
+  for (const { m, tags, lat, lon } of rows) {
+    if (!tags) sum.unknown += m;
+    else {
+      if (isUnpaved(tags)) sum.unpaved += m;
+      if (/^(trunk|primary)/.test(tags.highway)) sum.busy += m;
+      byHighway[tags.highway] = (byHighway[tags.highway] ?? 0) + m;
+      if (tags.tunnel === "yes") {
+        if (inTunnel) tunnels.at(-1).length_m += m;
+        else tunnels.push({ lat, lon, length_m: m });
+      }
+    }
+    inTunnel = tags?.tunnel === "yes";
+  }
+  for (const t of tunnels) t.length_m = Math.round(t.length_m);
+  return {
+    tunnel_m: tunnels.reduce((s, t) => s + t.length_m, 0),
+    tunnels,
+    unpaved_km: toKm(sum.unpaved),
+    busy_road_km: toKm(sum.busy),
+    km_by_highway: Object.fromEntries(Object.entries(byHighway).map(([k, m]) => [k, toKm(m)])),
+    unknown_km: toKm(sum.unknown),
+  };
+}
+
 async function computeRoute(waypoints, prefs, nogos = []) {
   // 地点から100m以内の通行禁止は使わない。BRouterは円内に寄せられた経由地を無視し、座標だけが円内の経由地では
   // 前後の区間の通行禁止を外すので、エラーにならないままどちらかが効かなくなる。100mは道路に寄せられる分を見込んだ値
   const rad = Math.PI / 180;
   const meters = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos(a.lat * rad), a.lat - b.lat) * rad * 6371000;
   nogos = nogos.filter((n) => !waypoints.some((w) => meters(n, w) < NOGO_RADIUS_M * 2));
-  const lonlats = waypoints.map((w) => `${w.lon},${w.lat}`).join("|");
   // profile.brf はコンテナに cycling という名前でマウントしてあり、可変の3値だけをURLで上書きする
   const params =
     `profile=cycling&profile:avoid_tunnels=${+prefs.avoid_tunnels}` +
     `&profile:traffic_level=${TRAFFIC[prefs.traffic]}&profile:prefer_unpaved=${+prefs.prefer_unpaved}`;
-  const ask = async (extra) => {
-    const r = await fetch(`${BROUTER}?lonlats=${lonlats}&${params}&alternativeidx=0&format=geojson${extra}`, {
-      signal: AbortSignal.timeout(120_000),
-    }).catch((e) => {
-      if (e.cause?.code === "ECONNREFUSED") {
-        throw new Error("BRouterに接続できません。docker compose up -d で起動してください");
-      }
-      throw e;
-    });
-    const text = await r.text();
-    return r.ok && text.startsWith("{") ? text : new Error(`経路を計算できませんでした: ${text.slice(0, 200)}`);
-  };
-  let text = await ask(
-    nogos.length ? `&nogos=${nogos.map((n) => `${n.lon},${n.lat},${NOGO_RADIUS_M}`).join("|")}` : "",
+  let route = await askBrouter(
+    waypoints,
+    params + (nogos.length ? `&nogos=${nogos.map((n) => `${n.lon},${n.lat},${NOGO_RADIUS_M}`).join("|")}` : ""),
   );
   // 通行禁止エリアのせいで経路がない場合 (終点がエリア内にある、唯一の道を塞いでいる) は、エリアなしで計算して知らせる
-  const nogosIgnored = text instanceof Error && nogos.length > 0;
-  if (nogosIgnored) text = await ask("");
-  if (text instanceof Error) throw text;
-  const feature = JSON.parse(text).features[0];
-  const props = feature.properties;
-
-  // messagesは「同じタグが続く区間」ごとの行。タグ別に距離を集計する
-  const [head, ...rows] = props.messages;
-  const col = (name) => head.indexOf(name);
-  const [iLon, iLat, iDist, iTags] = [col("Longitude"), col("Latitude"), col("Distance"), col("WayTags")];
-  const km = { unpaved: 0, busy: 0 };
-  const byHighway = {};
-  const tunnels = [];
-  let inTunnel = false;
-  for (const row of rows) {
-    const tags = Object.fromEntries(row[iTags].split(" ").map((t) => t.split("=")));
-    const m = +row[iDist];
-    if (isUnpaved(tags)) km.unpaved += m;
-    if (/^(trunk|primary)/.test(tags.highway)) km.busy += m;
-    byHighway[tags.highway] = (byHighway[tags.highway] ?? 0) + m;
-    if (tags.tunnel === "yes") {
-      if (inTunnel) tunnels.at(-1).length_m += m;
-      else tunnels.push({ lat: row[iLat] / 1e6, lon: row[iLon] / 1e6, length_m: m });
-    }
-    inTunnel = tags.tunnel === "yes";
-  }
-  const toKm = (m) => +(m / 1000).toFixed(1);
+  const nogosIgnored = route instanceof Error && nogos.length > 0;
+  if (nogosIgnored) route = await askBrouter(waypoints, params);
+  if (route instanceof Error) throw route;
 
   return {
     nogos,
-    coords: feature.geometry.coordinates.map(([lon, lat, ele]) => [lat, lon, ele ?? null]),
+    coords: route.coords,
     stats: {
-      distance_km: toKm(+props["track-length"]),
-      ascent_m: +props["filtered ascend"],
-      tunnel_m: tunnels.reduce((s, t) => s + t.length_m, 0),
-      tunnels,
-      unpaved_km: toKm(km.unpaved),
-      busy_road_km: toKm(km.busy),
-      km_by_highway: Object.fromEntries(Object.entries(byHighway).map(([k, m]) => [k, toKm(m)])),
+      distance_km: toKm(+route.props["track-length"]),
+      ascent_m: +route.props["filtered ascend"],
+      ...roadStats(route.rows),
+      unknown_km: undefined, // 計算した経路には不明な区間がない
       ...(nogosIgnored && { no_go_areas_ignored: true }),
     },
   };
@@ -165,8 +189,94 @@ function widen(w, outer, line, track, nogos) {
   return true;
 }
 
-// 取り込んだ軌跡の一部を、そのままルートの一区間にする。道路の情報は分からないので距離と獲得標高だけを出す
-function trackLeg(coords) {
+// ---- 取り込んだ軌跡の道路の情報 ----
+
+// 軌跡の上に150mおきに点を取り、隣り合う点の間をBRouterで計算して、通った道のタグを読む。
+// 先に自転車が通れる道だけで計算し、軌跡と合わない区間は、歩道なども通れる最短経路で計算し直す
+// defer: 点は最寄りの道に寄せるだけなので、位置のずれが20mを超える走行ログでは不明な区間が増える。
+// そうしたGPXを扱う必要が出たら、マップマッチングのあるエンジン (Valhallaなど) に替える
+const MATCH_STEP_M = 150;
+const MATCH_PROFILES = [
+  "profile=cycling&profile:avoid_tunnels=0&profile:traffic_level=0&profile:prefer_unpaved=0",
+  "profile=shortest&profile:processUnusedTags=1", // BRouterに同梱のプロファイル。すべての道を同じ重みで通る
+];
+
+// 軌跡trackを道路に照合する。返すsegsは {s0, s1, tags}: 始点からの距離(m)の範囲と、そこの道のタグ。照合できなければtagsはnull
+async function matchRoads(track) {
+  const cum = [0];
+  for (let i = 1; i < track.length; i++) cum.push(cum[i - 1] + meters(track[i - 1], track[i]));
+  const vias = [0]; // 計算の端にする点の、軌跡上の番号
+  for (let i = 1; i < track.length - 1; i++) if (cum[i] - cum[vias.at(-1)] >= MATCH_STEP_M) vias.push(i);
+  vias.push(track.length - 1);
+  const n = vias.length - 1;
+
+  // vias[a]からvias[b]までを計算する。長さと位置が軌跡と合えば {a, b, rows} を、合わなければnullを返す
+  const leg = async (a, b, profile) => {
+    const [from, to] = [vias[a], vias[b]];
+    const r = await askBrouter([from, to].map((i) => ({ lat: track[i][0], lon: track[i][1] })), profile);
+    if (r instanceof Error) return null;
+    const [len, trackLen] = [r.rows.reduce((s, row) => s + row.m, 0), cum[to] - cum[from]];
+    const line = track.slice(Math.max(0, from - 3), to + 4);
+    const ok = len > 0 && Math.abs(len - trackLen) <= trackLen * 0.25 + 40 && r.coords.every((c) => isNear(c, line, 35));
+    return ok ? { a, b, rows: r.rows, len } : null;
+  };
+  // BRouterの同時計算数 (brouter/Dockerfile) を超えないように、3本ずつ進める
+  const each = async (list, fn) => {
+    let k = 0;
+    await Promise.all([0, 1, 2].map(async () => { while (k < list.length) await fn(list[k++]); }));
+  };
+
+  const legs = new Array(n).fill(null); // legs[i]はvias[i]からvias[i+1]までの結果。つなぎ直した区間は、同じ結果を範囲の全部に入れる
+  for (const profile of MATCH_PROFILES) {
+    await each(legs.flatMap((l, i) => (l ? [] : [i])), async (i) => { legs[i] = await leg(i, i + 1, profile); });
+    // 端の点が隣の道に寄せられると、その前後の区間だけが軌跡と合わなくなる。合わない区間が続く範囲は、間の点を外してつなぎ直し、
+    // それでも合わなければ前後に1区間ずつ、2回まで広げる。3km以上続くなら、点の寄せ間違いではないので試さない
+    for (let i = 0; i < n; i++) {
+      if (legs[i]) continue;
+      let j = i;
+      while (j + 1 < n && !legs[j + 1]) j++;
+      for (let w = i === j ? 1 : 0; w <= 2 && !legs[i] && j - i < 20; w++) {
+        let [a, b] = [i, j + 1];
+        for (let k = 0; k < w; k++) {
+          if (a > 0) a = legs[a - 1]?.a ?? a - 1;
+          if (b < n) b = legs[b]?.b ?? b + 1;
+        }
+        const fixed = await leg(a, b, profile);
+        if (fixed) legs.fill(fixed, a, b);
+      }
+      i = j;
+    }
+  }
+
+  const segs = [];
+  for (let i = 0; i < n; ) {
+    const l = legs[i] ?? { a: i, b: i + 1, len: 1, rows: [{ m: 1, tags: null }] };
+    // 計算した経路の中での位置の割合を、軌跡の距離に当てはめる
+    const [s, scale] = [cum[vias[l.a]], (cum[vias[l.b]] - cum[vias[l.a]]) / l.len];
+    let m = 0;
+    for (const row of l.rows) segs.push({ s0: s + m * scale, s1: s + (m += row.m) * scale, tags: row.tags });
+    i = l.b;
+  }
+  return { cum, segs };
+}
+
+const matched = new Map(); // 軌跡のハッシュ -> matchRoadsの結果 (Promise)。地点を動かすたびに照合し直さないために覚えておく
+
+function matchTrack(track) {
+  const key = createHash("sha1").update(JSON.stringify(track)).digest("base64");
+  let p = matched.get(key);
+  if (!p) {
+    if (matched.size >= 8) matched.delete(matched.keys().next().value); // 古いものから捨てる
+    matched.set(key, (p = matchRoads(track)));
+    p.catch(() => matched.delete(key));
+  }
+  return p;
+}
+
+// 取り込んだ軌跡のfrom番目からto番目までを、そのままルートの一区間にする。道路の情報はroads (matchRoadsの結果) から
+// この区間に重なる分を集める。roadsがnullなら全体を不明とする
+function trackLeg(track, from, to, roads) {
+  const coords = track.slice(from, to + 1);
   let m = 0, ascent = 0, low = coords[0][2];
   coords.forEach((c, i) => {
     const ele = c[2];
@@ -175,7 +285,19 @@ function trackLeg(coords) {
     if (ele > low + 10) { ascent += ele - low - 10; low = ele - 10; }
     else if (ele < low) low = ele;
   });
-  return { coords, km: m / 1000, ascent: coords.some((c) => c[2] === null) ? null : ascent };
+  const rows = roads ? [] : [{ m, tags: null }];
+  let k = from;
+  for (const seg of roads?.segs ?? []) {
+    const [s0, s1] = [Math.max(seg.s0, roads.cum[from]), Math.min(seg.s1, roads.cum[to])];
+    if (s1 <= s0) continue;
+    while (roads.cum[k] < s0) k++;
+    rows.push({ m: s1 - s0, tags: seg.tags, lat: track[k][0], lon: track[k][1] });
+  }
+  return {
+    coords,
+    imported: true,
+    stats: { distance_km: m / 1000, ascent_m: coords.some((c) => c[2] === null) ? null : ascent, ...roadStats(rows) },
+  };
 }
 
 // 軌跡のままの区間が通行禁止に掛かる場合、その前後300mの軌跡上に接続点を足し、間を計算する区間にする (始まりの地点にoutを付ける)。
@@ -231,6 +353,8 @@ async function planRoute(waypoints, prefs, nogos, track) {
     if (!keep && parts.at(-1)?.keep === false) parts.at(-1).to = i;
     else parts.push({ keep, from: i - 1, to: i });
   }
+  // BRouterに接続できなくても取り込んだルートは表示できるように、照合の失敗は不明として扱う
+  const roads = parts.some((p) => p.keep) ? await matchTrack(track).catch((e) => (console.error(e), null)) : null;
   const compute = ({ keep, from, to }) => (keep ? null : computeRoute(waypoints.slice(from, to + 1), prefs, nogos));
   let legs = await Promise.all(parts.map(compute));
   const widened = parts.map(({ keep, from, to }, i) => {
@@ -240,26 +364,26 @@ async function planRoute(waypoints, prefs, nogos, track) {
     return head || tail;
   });
   legs = await Promise.all(parts.map((p, i) => {
-    if (p.keep) return trackLeg(track.slice(waypoints[p.from].at, waypoints[p.to].at + 1));
+    if (p.keep) return trackLeg(track, waypoints[p.from].at, waypoints[p.to].at, roads);
     return widened[i] ? compute(p) : legs[i];
   }));
 
   const coords = [];
   const wpIndex = waypoints.map(() => null); // 各地点がcoordsの何番目か。計算した区間の途中の地点は分からないのでnull
-  const sum = { km: 0, imported: 0, ascent: 0, tunnel: 0, unpaved: 0, busy: 0 };
+  const sum = { km: 0, imported: 0, ascent: 0, tunnel: 0, unpaved: 0, busy: 0, unknown: 0 };
   const tunnels = [], byHighway = {};
   legs.forEach((leg, i) => {
     wpIndex[parts[i].from] = coords.length;
     for (const c of leg.coords) coords.push(c);
     wpIndex[parts[i].to] = coords.length - 1;
     const s = leg.stats;
-    sum.km += s ? s.distance_km : leg.km;
-    const ascent = s ? s.ascent_m : leg.ascent;
-    sum.ascent = sum.ascent === null || ascent === null ? null : sum.ascent + ascent;
-    if (!s) { sum.imported += leg.km; return; }
+    sum.km += s.distance_km;
+    sum.ascent = sum.ascent === null || s.ascent_m === null ? null : sum.ascent + s.ascent_m;
+    if (leg.imported) sum.imported += s.distance_km;
     sum.tunnel += s.tunnel_m;
     sum.unpaved += s.unpaved_km;
     sum.busy += s.busy_road_km;
+    sum.unknown += s.unknown_km ?? 0;
     tunnels.push(...s.tunnels);
     for (const [k, km] of Object.entries(s.km_by_highway)) byHighway[k] = +((byHighway[k] ?? 0) + km).toFixed(1);
   });
@@ -276,8 +400,9 @@ async function planRoute(waypoints, prefs, nogos, track) {
       unpaved_km: +sum.unpaved.toFixed(1),
       busy_road_km: +sum.busy.toFixed(1),
       km_by_highway: byHighway,
-      ...(legs.some((l) => l.stats?.no_go_areas_ignored) && { no_go_areas_ignored: true }),
-      imported_km: +sum.imported.toFixed(1), // 軌跡をそのまま使った距離。トンネル・未舗装・幹線道路の集計には入らない
+      ...(legs.some((l) => l.stats.no_go_areas_ignored) && { no_go_areas_ignored: true }),
+      imported_km: +sum.imported.toFixed(1), // 軌跡をそのまま使った距離
+      unknown_km: +sum.unknown.toFixed(1), // そのうち道路に照合できなかった距離。トンネル・未舗装・幹線道路の集計には入らない
     },
   };
 }
@@ -292,7 +417,7 @@ The app's standing defaults are traffic "very_low" and avoid_tunnels true, and t
 
 How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used, with or without prefer_unpaved; unpaved riding means forest and farm tracks. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by double-clicking the map or by dragging the route line away from a spot, and sees each as a cross on the map, which the app calls 通行禁止. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user. A via point that is off the natural line makes the route ride out to it and back along the same road; riders usually prefer a through route or a loop, so choose via points the route can pass through unless the user asked for an out-and-back.
 
-When <map_state> has imported_track, the user imported an existing route from a GPX file and wants to modify it, not replace it. imported_track lists sample points along it in riding order, each with "at", its index on the full track. Between two consecutive waypoints that both have "at", with the second larger, the app keeps the imported line exactly as it is; every other stretch is computed by the routing engine. So keep "at" on the waypoints that have it, and to change one part, add a waypoint with "at" just before it and one just after it (any index on the track works, not only the sampled ones), with your new via points without "at" between them. Pick these two close to the part being changed. Dropping "at" from a waypoint, or removing such a waypoint next to a changed part, recomputes the whole stretch up to the neighbouring waypoints, so do that only when the user wants it. A no-go area on the imported line is detoured by itself: the app adds the two waypoints with "at" around it. To shorten the ride, use a start or goal with a different "at". Tunnel, unpaved, busy-road and km_by_highway figures cover only the computed stretches, and imported_km is the distance kept from the import, for which the app has no road information. ascent_m is null when the file has no elevation. The user never sees "at" values, so describe places by name or label in your reply, and when you mention tunnels, unpaved roads or busy roads, say that it covers only the recomputed part.
+When <map_state> has imported_track, the user imported an existing route from a GPX file and wants to modify it, not replace it. imported_track lists sample points along it in riding order, each with "at", its index on the full track. Between two consecutive waypoints that both have "at", with the second larger, the app keeps the imported line exactly as it is; every other stretch is computed by the routing engine. So keep "at" on the waypoints that have it, and to change one part, add a waypoint with "at" just before it and one just after it (any index on the track works, not only the sampled ones), with your new via points without "at" between them. Pick these two close to the part being changed. Dropping "at" from a waypoint, or removing such a waypoint next to a changed part, recomputes the whole stretch up to the neighbouring waypoints, so do that only when the user wants it. A no-go area on the imported line is detoured by itself: the app adds the two waypoints with "at" around it. To shorten the ride, use a start or goal with a different "at". Tunnel, unpaved, busy-road and km_by_highway figures cover the whole route: for the stretches kept from the import, the app matches the imported line to the road map and reads the road attributes from it, so the tunnels list includes tunnels on kept stretches. imported_km is the distance kept from the import, and unknown_km is the part of it that could not be matched to a road (a road missing from the map, or a recording that strays from the road), which is left out of those figures. A tunnel, unpaved section or busy road on a kept stretch stays there until that part is recomputed, whatever the preferences say, because preferences only apply to computed stretches; to take one out, recompute just that part as described above. ascent_m is null when the file has no elevation. The user never sees "at" values, so describe places by name or label in your reply, and when unknown_km is more than a small share of the route, say that the tunnel, unpaved and busy-road figures leave that distance out.
 
 Use geocode to get coordinates for named places instead of guessing them. find_features lists the mountain passes or named forest roads that exist around a point, with coordinates, so use it to find climbs or unpaved roads in an area where you do not already know good candidates. Your own knowledge of the area still tells you which of them make a good ride.
 
