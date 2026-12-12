@@ -695,13 +695,13 @@ function readGpx(text) {
   const all = [...doc.getElementsByTagNameNS("*", "wpt")].map((el) => ({ lat: +el.getAttribute("lat"), lon: +el.getAttribute("lon"), name: nameOf(el), raw: childText(el, "name"), type: childText(el, "type") }))
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
   // このアプリで保存したGPXは、typeでどの地点かが分かる
-  const own = doc.documentElement.getAttribute("creator") === "cycling-planner" ? all.filter((p) => /^(start|via|joint|goal)$/.test(p.type)) : [];
+  const own = doc.documentElement.getAttribute("creator") === "cycling-planner" ? all.filter((p) => /^(start|via|goal)$/.test(p.type)) : [];
   const wpts = all.filter((p) => p.name && !own.includes(p));
   const endName = (el, at) => nameOf(el) ??
     wpts.map((p) => ({ name: p.name, d: map.distance(p, at) })).filter((p) => p.d <= 100).sort((a, b) => a.d - b.d)[0]?.name;
   const ownName = (type) => own.find((p) => p.type === type)?.raw;
   const endNames = [ownName("start") ?? endName(els[0], pts[0]), ownName("goal") ?? endName(els[els.length - 1], pts.at(-1))];
-  const vias = own.filter((p) => /^(via|joint)$/.test(p.type)).map((p) => ({ lat: p.lat, lon: p.lon, name: p.type === "joint" ? JOINT_NAME : p.raw }));
+  const vias = own.filter((p) => p.type === "via").map((p) => ({ lat: p.lat, lon: p.lon, name: p.raw }));
   // ルート名は線 (trkかrte) の名前、なければファイル全体 (metadata) の名前
   const name = [trk.length ? "trk" : "rte", "metadata"].map((tag) => {
     const el = doc.getElementsByTagNameNS("*", tag)[0];
@@ -803,16 +803,15 @@ $("gpx").onclick = () => {
     .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
     .join("\n");
   // 途中の地点と、名前のあるスタートとゴールを、最も近い線の上のウェイポイントとして入れる。取り込むときはreadGpxがtypeで見分ける。
-  // 元のルートとの接続点の名前はこのアプリだけのものなので、typeだけで表す
+  // 元のルートとの接続点は、取り込み直すと全体が元のルートになり役目を終えるので入れない
   const esc = (t) => t.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]);
   let from = 0;
   const wpts = entries().map(({ p, cls }, i) => {
     if (cls === "via") from = route.wpIndex?.[i] ?? nearestIndex(p, from);
     const [lat, lon] = cls === "start" ? route.coords[0] : cls === "goal" ? route.coords.at(-1) : route.coords[from];
-    if (!p.name && cls !== "via") return "";
-    const joint = p.name === JOINT_NAME;
-    const label = p.name && !joint ? `<name>${esc(p.name)}</name>` : "";
-    return `<wpt lat="${lat}" lon="${lon}">${label}<type>${joint ? "joint" : cls}</type></wpt>\n`;
+    if (p.name === JOINT_NAME || (!p.name && cls !== "via")) return "";
+    const label = p.name ? `<name>${esc(p.name)}</name>` : "";
+    return `<wpt lat="${lat}" lon="${lon}">${label}<type>${cls}</type></wpt>\n`;
   }).join("");
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="cycling-planner" xmlns="http://www.topografix.com/GPX/1/1">
