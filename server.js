@@ -44,22 +44,39 @@ const PAVED = new Set(["asphalt", "paved", "concrete", "paving_stones", "sett", 
 const isUnpaved = (t) =>
   t.surface ? !PAVED.has(t.surface) : t.highway === "path" || (t.highway === "track" && t.tracktype !== "grade1");
 
-async function computeRoute(waypoints, prefs) {
+// 通行禁止エリアは半径50mの円。小さいと並走する道で元の道筋に戻り、大きいと近くの交差点まで塞ぐ
+const NOGO_RADIUS_M = 50;
+
+async function computeRoute(waypoints, prefs, nogos = []) {
+  // 地点から100m以内の通行禁止は使わない。BRouterは円内に寄せられた経由地を無視し、座標だけが円内の経由地では
+  // 前後の区間の通行禁止を外すので、エラーにならないままどちらかが効かなくなる。100mは道路に寄せられる分を見込んだ値
+  const rad = Math.PI / 180;
+  const meters = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos(a.lat * rad), a.lat - b.lat) * rad * 6371000;
+  nogos = nogos.filter((n) => !waypoints.some((w) => meters(n, w) < NOGO_RADIUS_M * 2));
   const lonlats = waypoints.map((w) => `${w.lon},${w.lat}`).join("|");
   // profile.brf はコンテナに cycling という名前でマウントしてあり、可変の3値だけをURLで上書きする
   const params =
     `profile=cycling&profile:avoid_tunnels=${+prefs.avoid_tunnels}` +
     `&profile:traffic_level=${TRAFFIC[prefs.traffic]}&profile:prefer_unpaved=${+prefs.prefer_unpaved}`;
-  const r = await fetch(`${BROUTER}?lonlats=${lonlats}&${params}&alternativeidx=0&format=geojson`, {
-    signal: AbortSignal.timeout(120_000),
-  }).catch((e) => {
-    if (e.cause?.code === "ECONNREFUSED") {
-      throw new Error("BRouterに接続できません。docker compose up -d で起動してください");
-    }
-    throw e;
-  });
-  const text = await r.text();
-  if (!r.ok || !text.startsWith("{")) throw new Error(`経路を計算できませんでした: ${text.slice(0, 200)}`);
+  const ask = async (extra) => {
+    const r = await fetch(`${BROUTER}?lonlats=${lonlats}&${params}&alternativeidx=0&format=geojson${extra}`, {
+      signal: AbortSignal.timeout(120_000),
+    }).catch((e) => {
+      if (e.cause?.code === "ECONNREFUSED") {
+        throw new Error("BRouterに接続できません。docker compose up -d で起動してください");
+      }
+      throw e;
+    });
+    const text = await r.text();
+    return r.ok && text.startsWith("{") ? text : new Error(`経路を計算できませんでした: ${text.slice(0, 200)}`);
+  };
+  let text = await ask(
+    nogos.length ? `&nogos=${nogos.map((n) => `${n.lon},${n.lat},${NOGO_RADIUS_M}`).join("|")}` : "",
+  );
+  // 通行禁止エリアのせいで経路がない場合 (終点がエリア内にある、唯一の道を塞いでいる) は、エリアなしで計算して知らせる
+  const nogosIgnored = text instanceof Error && nogos.length > 0;
+  if (nogosIgnored) text = await ask("");
+  if (text instanceof Error) throw text;
   const feature = JSON.parse(text).features[0];
   const props = feature.properties;
 
@@ -86,6 +103,7 @@ async function computeRoute(waypoints, prefs) {
   const toKm = (m) => +(m / 1000).toFixed(1);
 
   return {
+    nogos,
     coords: feature.geometry.coordinates.map(([lon, lat, ele]) => [lat, lon, ele ?? null]),
     stats: {
       distance_km: toKm(+props["track-length"]),
@@ -95,6 +113,7 @@ async function computeRoute(waypoints, prefs) {
       unpaved_km: toKm(km.unpaved),
       busy_road_km: toKm(km.busy),
       km_by_highway: Object.fromEntries(Object.entries(byHighway).map(([k, m]) => [k, toKm(m)])),
+      ...(nogosIgnored && { no_go_areas_ignored: true }),
     },
   };
 }
@@ -103,11 +122,11 @@ async function computeRoute(waypoints, prefs) {
 
 const SYSTEM = `You are the route-planning assistant inside a cycling route planner web app. The user sees a map with their route. You change the route by calling plan_route: every successful call immediately replaces the route on their map, so the last one is what they are left with. If you never call plan_route the map stays as it is, which is right for questions that need no change.
 
-Each user message ends with a <map_state> block: the route points, the routing preferences, stats of the current route, and the marks. Route points and marks carry the same labels the user sees on the map, so use those labels when you read their message and when you reply. Route points are "S" (start), "G" (goal) and "1", "2", ... (via points in riding order); any of them can be missing if the user has not placed it yet. Marks are "A", "B", ...: points the user marked on the map only to refer to them in the message ("here", "this point", "A"), and they are not part of the route. When the user says "here" and there is a mark, they mean the mark.
+Each user message ends with a <map_state> block: the route points, the routing preferences, stats of the current route, the no-go areas, and the marks. Route points and marks carry the same labels the user sees on the map, so use those labels when you read their message and when you reply. Route points are "S" (start), "G" (goal) and "1", "2", ... (via points in riding order); any of them can be missing if the user has not placed it yet. Marks are "A", "B", ...: points the user marked on the map only to refer to them in the message ("here", "this point", "A"), and they are not part of the route. When the user says "here" and there is a mark, they mean the mark.
 
 The app's standing defaults are traffic "very_low" and avoid_tunnels true, and the user has no control for either on screen. Keep them unless the user asks otherwise in the chat (for example, that busier roads or tunnels are fine), and when they do, change only what they asked for. prefer_unpaved has a checkbox on screen; keep its current value unless asked.
 
-How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used, with or without prefer_unpaved; unpaved riding means forest and farm tracks. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. A via point that is off the natural line makes the route ride out to it and back along the same road; riders usually prefer a through route or a loop, so choose via points the route can pass through unless the user asked for an out-and-back.
+How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used, with or without prefer_unpaved; unpaved riding means forest and farm tracks. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by dragging the route line away from a spot, and sees each as a cross on the map, which the app calls 通行禁止. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user. A via point that is off the natural line makes the route ride out to it and back along the same road; riders usually prefer a through route or a loop, so choose via points the route can pass through unless the user asked for an out-and-back.
 
 Use geocode to get coordinates for named places instead of guessing them. find_features lists the mountain passes or named forest roads that exist around a point, with coordinates, so use it to find climbs or unpaved roads in an area where you do not already know good candidates. Your own knowledge of the area still tells you which of them make a good ride.
 
@@ -168,6 +187,16 @@ const TOOLS = [
             required: ["lat", "lon"],
           },
         },
+        no_go_areas: {
+          type: "array",
+          maxItems: 20,
+          description: "Centers of the 50 m no-go circles, the full list for this route. Empty array for none.",
+          items: {
+            type: "object",
+            properties: { lat: { type: "number" }, lon: { type: "number" } },
+            required: ["lat", "lon"],
+          },
+        },
         preferences: {
           type: "object",
           properties: {
@@ -185,7 +214,7 @@ const TOOLS = [
           required: ["traffic", "avoid_tunnels", "prefer_unpaved"],
         },
       },
-      required: ["waypoints", "preferences"],
+      required: ["waypoints", "no_go_areas", "preferences"],
     },
   },
 ];
@@ -239,6 +268,7 @@ async function chat(body, emit) {
     route_points: normPoints(body.points ?? [], 0, 42),
     preferences: normPrefs(body.prefs),
     current_route_stats: body.stats ?? null,
+    no_go_areas: normPoints(body.nogos ?? [], 0, 20),
     marks: normPoints(body.pins ?? [], 0, 10),
   };
   messages.at(-1).content += `\n\n<map_state>\n${JSON.stringify(state)}\n</map_state>`;
@@ -258,7 +288,8 @@ async function chat(body, emit) {
     const waypoints = normPoints(input.waypoints, 2, 40);
     const prefs = normPrefs(input.preferences);
     emit({ type: "step", text: `ルートを計算 (経由地${waypoints.length - 2}点)` });
-    const route = await computeRoute(waypoints, prefs);
+    const nogos = normPoints(input.no_go_areas ?? [], 0, 20);
+    const route = await computeRoute(waypoints, prefs, nogos);
     emit({ type: "plan", waypoints, prefs, route });
     emit({ type: "step", text: `→ ${route.stats.distance_km} km / 獲得標高 ${route.stats.ascent_m} m` });
     return route.stats;
@@ -346,7 +377,7 @@ const server = http.createServer(async (req, res) => {
       res.end(await readFile(new URL("./index.html", import.meta.url)));
     } else if (req.method === "POST" && req.url === "/api/route") {
       const body = await readJson(req);
-      json(200, await computeRoute(normPoints(body.waypoints, 2, 40), normPrefs(body.prefs)));
+      json(200, await computeRoute(normPoints(body.waypoints, 2, 40), normPrefs(body.prefs), normPoints(body.nogos ?? [], 0, 20)));
     } else if (req.method === "POST" && req.url === "/api/geocode") {
       const { query } = await readJson(req);
       if (typeof query !== "string" || !query.trim() || query.length > 200) throw new BadRequest("検索語が不正です");
