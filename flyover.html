@@ -25,6 +25,7 @@
   #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: 6px; box-shadow: 0 1px 6px #0003; }
   #msg:empty { display: none; }
   #landmarks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  #landmarks.hidden { visibility: hidden; }
   .landmark {
     position: absolute; left: 0; top: 0; padding-bottom: 6px; white-space: nowrap;
     color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 0 3px #141821, 0 0 3px #141821, 0 0 6px #141821cc;
@@ -367,7 +368,7 @@ async function loadLandmarks() {
     $("landmarks").append(m.el);
   }
   landmarks = items;
-  render(false, 0); // カメラは動かさず、目印だけ描く
+  if (!userMoved) render(false, 0); // カメラは動かさず、目印だけ描く
 }
 
 // カメラ (lat, lon, alt) から注視点を見たときの、点 (lat, lon, alt) の画面上の位置。カメラの後ろならnull
@@ -491,6 +492,7 @@ let pos = 0;           // ルート上の位置 (m)
 let playing = false, last = 0;
 let camBearing = headingAt(0);
 let camLift = 0;       // 稜線に隠れないように足しているカメラの高さ (m)
+let userMoved = false; // 一時停止中などに地図を手で動かしたか
 const MAX_TURN = 12;   // カメラが向きを変える速さの上限 (度/秒)
 
 const ground = (ll, fallback = 0) => map.queryTerrainElevation({ lng: ll[1], lat: ll[0] }) ?? fallback;
@@ -534,6 +536,8 @@ function render(snap = false, dt = 0) {
   );
   // 自転車は画面の中央に来る。下の操作パネルより上なので隠れない
   map.jumpTo(opts);
+  userMoved = false;
+  $("landmarks").classList.remove("hidden");
   setCamera([camLL[0], camLL[1], base + camLift], [p[0], p[1], riderAlt]);
   drawLandmarks(p, exag);
   updateLabels(snap);
@@ -575,6 +579,15 @@ $("exag").onchange = () => { map.setTerrain({ source: "dem", exaggeration: Numbe
 document.addEventListener("keydown", (e) => {
   if (e.key === " " && e.target.tagName !== "SELECT") { e.preventDefault(); setPlaying(!playing); }
 });
+
+// 目印はrenderで決めたカメラから自前で投影しているので、地図を手で動かすと地図とずれる。
+// 動かしたら隠し、次のrender（再生・シーク）で戻す。画面の大きさが変わったときは描き直す
+map.on("movestart", (e) => {
+  if (!e.originalEvent) return;
+  userMoved = true;
+  $("landmarks").classList.add("hidden");
+});
+map.on("resize", () => { if (camera && !userMoved && !playing) requestAnimationFrame(() => render(false, 0)); });
 
 map.on("load", () => {
   render(true);
