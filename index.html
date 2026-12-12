@@ -912,6 +912,7 @@ function pointsOnRoute() {
 $("base").onclick = () => {
   const pts = pointsOnRoute();
   checkpoint();
+  nogos = []; // 線を元の道から外す役目を終えているので消す。GPXにも保存されない
   loadTrack({
     pts: route.coords,
     endNames: [pts[0].name, pts.at(-1).name],
