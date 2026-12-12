@@ -65,8 +65,21 @@ const fmt = (n) => n.toLocaleString("ja-JP");
 
 // ---- ルートの読み込み ----
 // メイン画面の「フライオーバー」ボタンがlocalStorageに置いたルートを使う。?sample か、ルートがなければ林道鋸山線のサンプル
+// ?wp=緯度,経度;緯度,経度... があれば、その地点を通るルートをメイン画面と同じ条件で計算する
 async function loadRoute() {
-  if (!new URLSearchParams(location.search).has("sample")) {
+  const q = new URLSearchParams(location.search);
+  if (q.has("wp")) {
+    const waypoints = q.get("wp").split(";").map((s) => { const [lat, lon] = s.split(",").map(Number); return { lat, lon }; });
+    const r = await fetch("/api/route", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ waypoints, prefs: { traffic: "very_low", avoid_tunnels: true }, nogos: [] }),
+    });
+    const j = await r.json();
+    if (r.ok) return { name: q.get("name") || `${j.stats.distance_km} km`, coords: j.coords };
+    $("msg").textContent = j.error;
+  }
+  if (!q.has("sample")) {
     try {
       const r = JSON.parse(localStorage.getItem("cycling-planner-flyover"));
       if (r?.coords?.length > 1) return r;
