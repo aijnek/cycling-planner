@@ -18,7 +18,6 @@ function normPrefs(p) {
   return {
     traffic: Object.hasOwn(TRAFFIC, p?.traffic) ? p.traffic : "very_low",
     avoid_tunnels: p?.avoid_tunnels !== false,
-    prefer_unpaved: p?.prefer_unpaved === true,
   };
 }
 
@@ -68,10 +67,8 @@ async function computeRoute(waypoints, prefs, nogos = []) {
   const meters = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos(a.lat * rad), a.lat - b.lat) * rad * 6371000;
   nogos = nogos.filter((n) => !waypoints.some((w) => meters(n, w) < NOGO_RADIUS_M * 2));
   const lonlats = waypoints.map((w) => `${w.lon},${w.lat}`).join("|");
-  // profile.brf はコンテナに cycling という名前でマウントしてあり、可変の3値だけをURLで上書きする
-  const params =
-    `profile=cycling&profile:avoid_tunnels=${+prefs.avoid_tunnels}` +
-    `&profile:traffic_level=${TRAFFIC[prefs.traffic]}&profile:prefer_unpaved=${+prefs.prefer_unpaved}`;
+  // profile.brf はコンテナに cycling という名前でマウントしてあり、可変の2値だけをURLで上書きする
+  const params = `profile=cycling&profile:avoid_tunnels=${+prefs.avoid_tunnels}&profile:traffic_level=${TRAFFIC[prefs.traffic]}`;
   const ask = async (extra) => {
     const r = await fetch(`${BROUTER}?lonlats=${lonlats}&${params}&alternativeidx=0&format=geojson${extra}`, {
       signal: AbortSignal.timeout(120_000),
@@ -288,9 +285,9 @@ const SYSTEM = `You are the route-planning assistant inside a cycling route plan
 
 Each user message ends with a <map_state> block: the route points, the routing preferences, stats of the current route, the no-go areas, and the marks. Route points and marks carry the same labels the user sees on the map, so use those labels when you read their message and when you reply. Route points are "S" (start), "G" (goal) and "1", "2", ... (via points in riding order); any of them can be missing if the user has not placed it yet. Marks are "A", "B", ...: points the user marked on the map only to refer to them in the message ("here", "this point", "A"), and they are not part of the route. When the user says "here" and there is a mark, they mean the mark.
 
-The app's standing defaults are traffic "very_low" and avoid_tunnels true, and the user has no control for either on screen. Keep them unless the user asks otherwise in the chat (for example, that busier roads or tunnels are fine), and when they do, change only what they asked for. prefer_unpaved has a checkbox on screen; keep its current value unless asked.
+The app's standing defaults are traffic "very_low" and avoid_tunnels true, and the user has no control for either on screen. Keep them unless the user asks otherwise in the chat (for example, that busier roads or tunnels are fine), and when they do, change only what they asked for.
 
-How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used, with or without prefer_unpaved; unpaved riding means forest and farm tracks. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by double-clicking the map or by dragging the route line away from a spot, and sees each as a cross on the map, which the app calls 通行禁止. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user. A via point that is off the natural line makes the route ride out to it and back along the same road; riders usually prefer a through route or a loop, so choose via points the route can pass through unless the user asked for an out-and-back.
+How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used. The router favours paved roads and has no setting to prefer unpaved ones, so to include a forest or farm track, put via points on it. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by double-clicking the map or by dragging the route line away from a spot, and sees each as a cross on the map, which the app calls 通行禁止. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user. A via point that is off the natural line makes the route ride out to it and back along the same road; riders usually prefer a through route or a loop, so choose via points the route can pass through unless the user asked for an out-and-back.
 
 When <map_state> has imported_track, the user imported an existing route from a GPX file and wants to modify it, not replace it. imported_track lists sample points along it in riding order, each with "at", its index on the full track. Between two consecutive waypoints that both have "at", with the second larger, the app keeps the imported line exactly as it is; every other stretch is computed by the routing engine. So keep "at" on the waypoints that have it, and to change one part, add a waypoint with "at" just before it and one just after it (any index on the track works, not only the sampled ones), with your new via points without "at" between them. Pick these two close to the part being changed. Dropping "at" from a waypoint, or removing such a waypoint next to a changed part, recomputes the whole stretch up to the neighbouring waypoints, so do that only when the user wants it. A no-go area on the imported line is detoured by itself: the app adds the two waypoints with "at" around it. To shorten the ride, use a start or goal with a different "at". Tunnel, unpaved, busy-road and km_by_highway figures cover only the computed stretches, and imported_km is the distance kept from the import, for which the app has no road information. ascent_m is null when the file has no elevation. The user never sees "at" values, so describe places by name or label in your reply, and when you mention tunnels, unpaved roads or busy roads, say that it covers only the recomputed part.
 
@@ -376,12 +373,8 @@ const TOOLS = [
               description: "How strongly to avoid busy roads (national routes and other trunk/primary roads)",
             },
             avoid_tunnels: { type: "boolean" },
-            prefer_unpaved: {
-              type: "boolean",
-              description: "true prefers gravel and forest tracks; false prefers paved roads",
-            },
           },
-          required: ["traffic", "avoid_tunnels", "prefer_unpaved"],
+          required: ["traffic", "avoid_tunnels"],
         },
       },
       required: ["waypoints", "no_go_areas", "preferences"],
