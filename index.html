@@ -1370,7 +1370,8 @@ function drawLoops() {
 
 $("loopsclose").onclick = () => { loops = null; draw(); };
 
-// 候補の行のダブルクリックで、その候補に決める。ほかの候補と一覧を消す。
+// 候補の行のダブルクリックで、その候補に決める。ほかの候補と一覧を消し、決めたルートの全体が入るように地図を合わせる。
+// クリックで選んだだけのときは、候補を見比べられるように地図を動かさない。
 // 1回目のクリックで候補が切り替わると、地点の一覧やAIとのやりとりの高さが変わって行がずれることがある。
 // 2回目のクリックはどこに当たってもここで受け取り、隣の候補やほかのボタンを押したことにしない
 document.addEventListener("click", (e) => {
@@ -1380,6 +1381,7 @@ document.addEventListener("click", (e) => {
   if (!shownLoops().length) return;
   loops = null;
   draw();
+  fitRoute();
 }, true);
 $("loopagain").onclick = () => openLoopDialog();
 
