@@ -319,7 +319,7 @@ Claude APIの利用料を左右するのは次の点。
 - Webhookはログインなしで外から呼ばれるので、Cognitoの認証では守れない。偽のイベントで契約状態を書き換えられないよう、次を守る。
   - `Stripe-Signature` ヘッダーをWebhookの署名シークレットで検証する。署名シークレットはParameter StoreかSecrets Managerに置く（7章）
   - 検証には加工前の本文が要るので、本文をJSONとして読み込む前に検証する
-  - `/api/*` に入れるログイン確認から、Webhookの経路を外す
+  - ログイン確認は `/api/chat` にだけ入れ、Webhookの経路には入れない
 - CloudFrontのOAC経由のPOSTで本文のハッシュが必要な場合（2.1で構築時に確認するとした点）、ブラウザからの要求は画面側で付けられるが、Stripeからの要求には付けられずWebhookが届かない。その場合はWebhookだけを別の口（`ApplicationManaged` の別の関数など）で受ける。
 
 ### DB
