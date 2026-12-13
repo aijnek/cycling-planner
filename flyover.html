@@ -26,8 +26,12 @@
   label { color: #4a5266; }
   #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: 6px; box-shadow: 0 1px 6px #0003; }
   #msg:empty { display: none; }
-  #roadlegend { position: absolute; top: 12px; left: 12px; padding: 3px 8px; border-radius: 6px; background: #fffffff0; box-shadow: 0 1px 4px #0004; font-size: 11.5px; line-height: 1.7; }
+  /* 道路の種類の凡例はメイン画面と同じく右下に、同じ幅と余白で出す。パネルの横に置く余白がない画面では、下の操作パネルのすぐ上に出す */
+  #roadlegend { position: absolute; right: 10px; bottom: calc(var(--panel-h, 140px) + 22px); width: 100px; padding: 3px 8px; border-radius: 6px; background: #fffffff0; box-shadow: 0 1px 4px #0004; font-size: 11.5px; line-height: 1.7; }
   #roadlegend:empty { display: none; }
+  @media (min-width: 1000px) { #roadlegend { bottom: 30px; } } /* 地図の出典のすぐ上 */
+  /* ズームや回転のボタンはメイン画面と同じく左上に置く。再生中はカメラを毎フレーム動かしていてボタンが効かないので、出さない */
+  body.playing .maplibregl-ctrl-top-left { display: none; }
   #roadlegend i { display: inline-block; width: 18px; margin-right: 5px; border-top-width: 4px; vertical-align: middle; }
   #landmarks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   #landmarks.hidden { visibility: hidden; }
@@ -513,7 +517,8 @@ const map = new maplibregl.Map({
     },
   },
 });
-map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-left");
+new ResizeObserver(() => document.body.style.setProperty("--panel-h", `${$("panel").offsetHeight}px`)).observe($("panel"));
 
 // ---- 標高プロファイル ----
 // メイン画面と同じく勾配で塗り分け、補給・休憩地点の目盛りを付ける。profの距離は標高のある点だけで測るので、位置posは全体に対する割合で読み替える
@@ -632,6 +637,7 @@ function frame(t) {
 }
 function setPlaying(on) {
   playing = on;
+  document.body.classList.toggle("playing", on);
   $("play").textContent = on ? "一時停止" : pos >= total ? "最初から" : "再生";
   if (on) {
     $("msg").textContent = loadError;
