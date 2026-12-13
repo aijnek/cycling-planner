@@ -30,7 +30,8 @@
   #profile:focus-visible { box-shadow: var(--focus-ring); }
   #legend { display: flex; gap: 8px; margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
   #legend i { display: inline-block; width: 9px; height: 9px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; }
-  #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: var(--radius-sm); box-shadow: var(--shadow-md); }
+  /* お知らせは、左上のボタンと右上の全体の地図の間に出す */
+  #msg { position: absolute; top: 12px; left: 50px; right: calc(var(--mini) + 24px); width: fit-content; margin: 0 auto; background: #fffffff0; padding: 6px 12px; border-radius: var(--radius-sm); box-shadow: var(--shadow-md); }
   #msg:empty { display: none; }
   /* 道路の種類の凡例はメイン画面と同じく右下に、同じ幅と余白で出す。パネルの横に置く余白がない画面では、下の操作パネルのすぐ上に出す */
   #roadlegend { position: absolute; right: 10px; bottom: calc(var(--panel-h, 100px) + 22px); box-sizing: border-box; width: 100px; padding: 3px 8px; border-radius: var(--radius-sm); background: #fffffff0; box-shadow: var(--shadow-md); font-size: 11.5px; line-height: 1.7; }
@@ -39,6 +40,13 @@
   /* ズームや回転のボタンはメイン画面と同じく左上に置く。再生中はカメラを毎フレーム動かしていてボタンが効かないので、出さない */
   body.playing .maplibregl-ctrl-top-left { display: none; }
   #roadlegend i { display: inline-block; width: 18px; margin-right: 5px; border-top-width: 4px; vertical-align: middle; }
+  /* ルート全体の小さな地図。北を上にして右上に出し、いまの位置と見ている向きを示す */
+  :root { --mini: clamp(110px, 16vw, 180px); }
+  #mini { position: absolute; top: 10px; right: 10px; width: var(--mini); aspect-ratio: 1; border: 2px solid #fff; border-radius: var(--radius-card); box-shadow: var(--shadow-md); overflow: hidden; pointer-events: none; }
+  /* いまの位置の丸 (::after) と、見ている向きに広がる扇形 (::before) */
+  .here { width: 14px; height: 14px; }
+  .here::after { content: ""; position: absolute; inset: 0; box-sizing: border-box; border-radius: 50%; background: #1d2433; border: 2px solid #fff; box-shadow: 0 0 2px #0008; }
+  .here::before { content: ""; position: absolute; left: 50%; bottom: 50%; width: 32px; height: 28px; margin-left: -16px; clip-path: polygon(50% 100%, 0 0, 100% 0); background: linear-gradient(#1d243340, #1d2433d0); }
   #landmarks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   #landmarks.hidden { visibility: hidden; }
   .landmark {
@@ -63,6 +71,7 @@
 <body>
 <div id="map"></div>
 <div id="landmarks"></div>
+<div id="mini"></div>
 <div id="roadlegend"></div>
 <p id="msg"></p>
 <div id="panel">
@@ -465,6 +474,37 @@ const map = new maplibregl.Map({
   },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-left");
+
+// ---- ルート全体の地図 ----
+// 北を上にした2Dの地図にルート全体を収め、いまの位置と見ている向きを出す。3Dの映像だけでは分かりにくい方角と、全体のどこにいるかを示す
+const routeBounds = coords.reduce((b, [la, lo]) => b.extend([lo, la]), new maplibregl.LngLatBounds());
+const mini = new maplibregl.Map({
+  container: "mini",
+  bounds: routeBounds,
+  fitBoundsOptions: { padding: 14 },
+  interactive: false,
+  attributionControl: false, // 出典は下の地図と同じ国土地理院
+  style: {
+    version: 8,
+    sources: {
+      pale: { type: "raster", tileSize: 256, maxzoom: 18, tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"] },
+      route: { type: "geojson", data: routeLine },
+      ends: { type: "geojson", data: { type: "FeatureCollection", features: [[coords.at(-1), "#cf222e"], [coords[0], "#1a7f37"]].map(([[la, lo], color]) => ({ type: "Feature", properties: { color }, geometry: { type: "Point", coordinates: [lo, la] } })) } },
+    },
+    layers: [
+      { id: "pale", type: "raster", source: "pale" },
+      { id: "route-casing", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 5 } },
+      { id: "route", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 2.5 } },
+      { id: "ends", type: "circle", source: "ends", paint: { "circle-radius": 4, "circle-color": ["get", "color"], "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } },
+    ],
+  },
+});
+mini.on("resize", () => mini.fitBounds(routeBounds, { padding: 14, animate: false }));
+const hereEl = document.createElement("div");
+hereEl.className = "here";
+const here = new maplibregl.Marker({ element: hereEl, rotationAlignment: "map" }).setLngLat([start[1], start[0]]).addTo(mini);
+// 手で地図を回したときも、見ている向きに合わせる
+map.on("rotate", () => here.setRotation(map.getBearing()));
 new ResizeObserver(() => document.body.style.setProperty("--panel-h", `${$("panel").offsetHeight}px`)).observe($("panel"));
 
 // ---- 標高プロファイル ----
@@ -537,6 +577,7 @@ function render(snap = false, dt = 0) {
   if (!ready) return; // 読み込み中にシークされたら位置だけ覚えておき、load で描く
   const p = at(pos);
   map.getSource("rider").setData({ type: "Point", coordinates: [p[1], p[0]] });
+  here.setLngLat([p[1], p[0]]);
   const view = VIEW, exag = EXAGGERATION;
   // 向きはゆっくり、速さに上限をつけて追いかける。急に回ると酔いやすい
   const want = headingAt(pos);
