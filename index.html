@@ -51,6 +51,7 @@
   /* ルートの計算中とAIの調整中。すぐ終わる計算では見た目を変えない */
   aside [inert]:not(:disabled) { opacity: .5; transition: opacity .2s .3s; }
   body.wait { cursor: progress; }
+  .leaflet-control-layers-overlays[inert] { opacity: .5; }
   button.x { border: 0; padding: 0 6px; color: var(--muted); font-size: 16px; line-height: 1; }
   .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
   /* ルート情報は地図の下に横長に置き、サイドパネルの高さを地点とAIとのやりとりに使う */
@@ -372,7 +373,8 @@ const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z
 // 立体表示の切り替えは、地図と航空写真の切り替えと同じ枠に入れる。Leafletの重ねるレイヤーの欄を使い、中身のないレイヤーの出し入れで切り替えを受け取る
 const relief = L.layerGroup();
 const layersControl = L.control.layers({ "地図": street, "航空写真": photo }, { "立体表示": relief }, { collapsed: false }).addTo(map);
-layersControl.getContainer().querySelector(".leaflet-control-layers-overlays label").title = "地形を立体的に表示します。地図の上での編集は、立体表示を切ってから行います";
+const reliefSwitch = layersControl.getContainer().querySelector(".leaflet-control-layers-overlays");
+reliefSwitch.querySelector("label").title = "地形を立体的に表示します。地図の上での編集は、立体表示を切ってから行います";
 // ルート沿いの補給・休憩地点 (種類ごとの名前と色はroute-view.js)。印は凡例のチェックで消せ、選んだ状態は次に開いたときも使う
 const POIS_KEY = "cycling-planner-pois";
 let showPois = true;
@@ -441,7 +443,7 @@ view3dControl.onAdd = () => {
   L.DomEvent.disableClickPropagation(el);
   el.firstChild.onclick = (e) => {
     e.preventDefault();
-    if (!route || routePending) return;
+    if (!route || routePending || choosing()) return;
     try {
       localStorage.setItem("cycling-planner-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords, road: route.road, pois: route.pois, eleSource: route.ele_source }));
     } catch {
@@ -618,6 +620,7 @@ function lockUi() {
   // 候補を選んでいる間は、候補の一覧だけを残す。地図は候補の線を押せるように残し、地点を変える操作だけを止める (draw)
   for (const el of $("top").children) el.inert = on || (pick && el.id !== "loops");
   $("chat").inert = pick;
+  reliefSwitch.inert = pick; // 立体表示の切り替え。3D試走のボタンはdrawで止める
   for (const b of $("actions").querySelectorAll("button")) {
     b.inert = on ? busy || !["undo", "redo"].includes(b.id) : pick && b.id !== "clear";
   }
@@ -899,8 +902,9 @@ function drawSide() {
   $("s-busy").textContent = s ? `${s.busy_road_km} km` : "-";
   for (const b of document.querySelectorAll("button.road")) b.disabled = routePending || !roadParts(b.dataset.road).length;
   $("export").disabled = !route;
-  $("view3d").classList.toggle("leaflet-disabled", !route || routePending);
-  $("view3d").setAttribute("aria-disabled", String(!route || routePending));
+  const no3d = !route || routePending || choosing();
+  $("view3d").classList.toggle("leaflet-disabled", no3d);
+  $("view3d").setAttribute("aria-disabled", String(no3d));
   // AIは送った時点の軌跡をもとにルートを返すので、応答を待つ間は軌跡を差し替えない
   $("base").disabled = !route || routePending || busy;
   $("reverse").disabled = !(start && goal) || busy;
