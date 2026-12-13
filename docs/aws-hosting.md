@@ -150,7 +150,9 @@ Anthropic側の準備（Claude Consoleで組織の管理者が行う）
 - 発行されるアクセストークンの有効期間は、ルールの `token_lifetime_seconds`（ウィザードの既定は600秒）と、元のJWTの残り時間の2倍のうち短いほう。
 - 安全性はAWS側の資格情報に依存する。実行ロールに `sts:GetWebIdentityToken` を与える範囲は、このWeb Functionだけにする。
 
-APIキーは第2候補とする。WIFの設定がうまくいかない場合や、AWS以外の環境（2.3のEC2など）で一時的に動かす場合に使う。その場合はキーをParameter StoreのSecureStringかSecrets Managerに置き、実行ロールで起動時に読む。
+2.3のEC2でも、インスタンスに付けたIAMロールで同じようにWIFを使える。
+
+APIキーは第2候補とする。WIFの設定がうまくいかない場合や、ローカルでの開発などAWS以外の環境で動かす場合に使う。AWS上でキーを使うときは、Parameter StoreのSecureStringかSecrets Managerに置き、実行ロールで起動時に読む。
 
 ### モデル名の指定
 
