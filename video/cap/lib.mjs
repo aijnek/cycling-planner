@@ -98,4 +98,10 @@ export async function open({ w = 1440, h = 810, dsf = 8 / 3, url = '/', html = (
   return { browser, page, cdp, shot };
 }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export const FLY_HTML = (s) => s.replace('map.addControl(new maplibregl.NavigationControl', 'window.__map = map; window.__fly = { render, at, get pos() { return pos; }, set pos(v) { pos = v; }, total, setPlaying, landmarks: () => landmarks };\nmap.addControl(new maplibregl.NavigationControl');
+// 3D試走の地図 (__map)、右上の全体の地図 (__mini)、再生の操作 (__fly) をwindowから読めるようにする
+export const FLY_HTML = (s) => {
+  const t = s.replace('map.addControl(new maplibregl.NavigationControl', 'window.__map = map; window.__fly = { render, at, get pos() { return pos; }, set pos(v) { pos = v; }, total, setPlaying, landmarks: () => landmarks };\nmap.addControl(new maplibregl.NavigationControl')
+    .replace('mini.on("resize"', 'window.__mini = mini;\nmini.on("resize"');
+  if (!t.includes('window.__fly') || !t.includes('window.__mini')) throw new Error('flyover.html を書き換えられません');
+  return t;
+};
