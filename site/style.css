@@ -15,6 +15,8 @@ body {
 img, video { display: block; max-width: 100%; height: auto; }
 a { color: var(--text-link); text-underline-offset: .18em; text-decoration-thickness: 1px; }
 h1, h2, h3 { font-family: var(--font-display); font-weight: 500; line-height: 1.4; letter-spacing: .02em; color: var(--text-strong); margin: 0; word-break: auto-phrase; text-wrap: balance; }
+/* 小見出しはKANどおりゴシックの太字にする。明朝はヒーローと章のタイトルだけ */
+h3 { font-family: var(--font-body); font-weight: 600; letter-spacing: 0; }
 p { margin: 0; }
 :focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
 
@@ -81,7 +83,7 @@ section { padding: 112px 0; }
 .pain-list { list-style: none; margin: 56px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-6); }
 .pain-list li { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
 .pain { flex: 1; padding: 28px 28px 24px; font-weight: 500; color: var(--text-strong); }
-.pain::before { content: "“"; display: block; height: 34px; color: var(--clay-300); font: 500 56px/1 "Noto Serif JP", serif; }
+.pain::before { content: "“"; display: block; height: 34px; color: var(--clay-300); font: 500 56px/1 var(--font-display); }
 .answer { position: relative; padding: 20px 28px 24px 56px; border-top: 1px solid var(--primary-soft-border); background: var(--primary-soft); color: var(--slate-700); font-size: 15px; font-weight: 500; }
 .answer::before {
   content: ""; position: absolute; left: 28px; top: 27px; width: 14px; height: 8px;

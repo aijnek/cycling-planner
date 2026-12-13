@@ -1,6 +1,6 @@
 /* KAN design system のデザイントークン。アプリ (index.html, flyover.html) と landing page (site/) の両方から読み込む。
  * 色や文字、余白を変えるときはこのファイルだけを直す。値は Claude Design で作った KAN の tokens/ から写したもの。
- * フォントは各HTMLで Google Fonts から読み込む (Spectral, IBM Plex Sans, IBM Plex Mono, Noto Serif JP, Noto Sans JP)。 */
+ * フォントは各HTMLで Google Fonts から読み込む (Noto Serif JP, Noto Sans JP, IBM Plex Mono)。 */
 :root {
   /* 紙のような温かみのある白から黒まで */
   --stone-50: #F8F6F1;
@@ -83,9 +83,10 @@
   --danger-hover: var(--brick-600);
   --danger-soft: var(--brick-100);
 
-  /* 文字 */
-  --font-display: "Spectral", "Noto Serif JP", Georgia, serif;
-  --font-body: "IBM Plex Sans", "Noto Sans JP", system-ui, -apple-system, sans-serif;
+  /* 文字。KANの英字用の書体 (Spectral, IBM Plex Sans) は使わない。日本語が主の画面で1行に2種類の書体が混ざるため、
+   * 英字も日本語の書体で表示する */
+  --font-display: "Noto Serif JP", Georgia, serif;
+  --font-body: "Noto Sans JP", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   --text-xs: 0.75rem;   /* 12 */
