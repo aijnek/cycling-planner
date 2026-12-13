@@ -105,6 +105,40 @@ async function askBrouter(points, query) {
 }
 
 const toKm = (m) => +(m / 1000).toFixed(1);
+const isBusy = (t) => /^(trunk|primary)/.test(t.highway);
+
+// 区間の種類。tagsがnullなら道路の情報が分からない。どれにも当たらなければ空 (一般道)
+const roadKinds = (tags) =>
+  !tags ? ["unknown"] : [tags.tunnel === "yes" && "tunnel", isUnpaved(tags) && "unpaved", isBusy(tags) && "busy"].filter(Boolean);
+
+// 種類が同じ区間が続く所を1つにまとめる。区間はルートの線の点の番号の範囲 {from, to} と種類kinds
+function mergeSections(list) {
+  const out = [];
+  for (const s of list) {
+    const last = out.at(-1);
+    if (last && last.kinds.join() === s.kinds.join()) last.to = s.to;
+    else out.push({ ...s });
+  }
+  return out;
+}
+
+// 「同じタグが続く区間」の列rowsを、線coordsの上の区間に置き換える。画面でルートの線を色分けし、ルート情報の項目を選んだときに
+// その区間を示すのに使う。行の距離の比率で位置を決め、最も近い点で区切る
+function roadSections(rows, coords) {
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + meters(coords[i - 1], coords[i]));
+  const scale = cum.at(-1) / (rows.reduce((s, r) => s + r.m, 0) || 1);
+  const list = [];
+  let m = 0, k = 0;
+  for (const row of rows) {
+    const d = (m += row.m) * scale;
+    while (k < cum.length - 1 && cum[k + 1] <= d) k++;
+    const to = k < cum.length - 1 && cum[k + 1] - d < d - cum[k] ? k + 1 : k;
+    list.push({ from: list.at(-1)?.to ?? 0, to, kinds: roadKinds(row.tags) });
+  }
+  if (list.length) list.at(-1).to = coords.length - 1;
+  return mergeSections(list.filter((s) => s.to > s.from));
+}
 
 // 「同じタグが続く区間」の列 [{m, tags, lat, lon}] を、タグ別の距離にまとめる。tagsがnullの区間は道路の情報が分からない
 function roadStats(rows) {
@@ -116,7 +150,7 @@ function roadStats(rows) {
     if (!tags) sum.unknown += m;
     else {
       if (isUnpaved(tags)) sum.unpaved += m;
-      if (/^(trunk|primary)/.test(tags.highway)) sum.busy += m;
+      if (isBusy(tags)) sum.busy += m;
       byHighway[tags.highway] = (byHighway[tags.highway] ?? 0) + m;
       if (tags.tunnel === "yes") {
         if (inTunnel) tunnels.at(-1).length_m += m;
@@ -156,6 +190,7 @@ async function computeRoute(waypoints, prefs, nogos = []) {
   return {
     nogos,
     coords: route.coords,
+    road: roadSections(route.rows, route.coords),
     stats: {
       distance_km: toKm(+route.props["track-length"]),
       ascent_m: +route.props["filtered ascend"],
@@ -352,6 +387,7 @@ function trackLeg(track, from, to, roads) {
   return {
     coords,
     imported: true,
+    road: roadSections(rows, coords),
     stats: { distance_km: m / 1000, ascent_m: coords.some((c) => c[2] === null) ? null : ascent, ...roadStats(rows) },
   };
 }
@@ -510,9 +546,10 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
   const coords = [];
   const wpIndex = waypoints.map(() => null); // 各地点がcoordsの何番目か。計算した区間の途中の地点は分からないのでnull
   const sum = { km: 0, imported: 0, ascent: 0, tunnel: 0, unpaved: 0, busy: 0, unknown: 0 };
-  const tunnels = [], byHighway = {};
+  const tunnels = [], byHighway = {}, road = [];
   legs.forEach((leg, i) => {
     wpIndex[parts[i].from] = coords.length;
+    for (const r of leg.road) road.push({ ...r, from: r.from + coords.length, to: r.to + coords.length });
     for (const c of leg.coords) coords.push(c);
     wpIndex[parts[i].to] = coords.length - 1;
     const s = leg.stats;
@@ -526,8 +563,11 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
     tunnels.push(...s.tunnels);
     for (const [k, km] of Object.entries(s.km_by_highway)) byHighway[k] = +((byHighway[k] ?? 0) + km).toFixed(1);
   });
+  // 区間の境目では、前の区間の終わりの点と次の区間の始まりの点が離れていることがある。その間は前の区間に含めて、線を途切れさせない
+  road.forEach((r, i) => { if (road[i + 1]) r.to = road[i + 1].from; });
   return {
     coords,
+    road: mergeSections(road),
     waypoints: shown, // 接続点を足したり動かしたりした結果
     nogos,
     wpIndex: wpIndex.filter((_, i) => !hidden.has(waypoints[i])),
