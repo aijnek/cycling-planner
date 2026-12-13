@@ -118,20 +118,30 @@
   #clear:hover { background: var(--danger-soft); }
   #send:hover:not(:disabled), button.primary:hover { background: var(--primary-hover); }
   button.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
-  /* 書き出しの形式を選ぶ画面 */
-  #exportdlg { width: min(420px, calc(100vw - 32px)); padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--canvas); box-shadow: var(--shadow-xl); color: var(--ink); }
-  #exportdlg::backdrop { background: var(--overlay-scrim); }
-  #exportdlg h2 { font: 600 16px/1.3 var(--font-display); color: var(--text-strong); margin: 0 0 12px; }
-  #exportdlg .field { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
-  #exportdlg .field input { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); padding: 5px 8px; font: inherit; font-size: 14px; color: var(--ink); }
-  #exportdlg fieldset { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
-  #exportdlg legend { font-size: 12.5px; color: var(--muted); padding: 0; margin-bottom: 4px; }
+  /* 書き出しの形式を選ぶ画面と、周回ルートの条件を入れる画面 */
+  dialog { width: min(420px, calc(100vw - 32px)); padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--canvas); box-shadow: var(--shadow-xl); color: var(--ink); }
+  dialog::backdrop { background: var(--overlay-scrim); }
+  dialog h2 { font: 600 16px/1.3 var(--font-display); color: var(--text-strong); margin: 0 0 12px; }
+  dialog .field { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+  dialog .field input, dialog .field select { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); padding: 5px 8px; font: inherit; font-size: 14px; color: var(--ink); }
+  dialog fieldset { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
+  dialog legend { font-size: 12.5px; color: var(--muted); padding: 0; margin-bottom: 4px; }
   .format { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
   .format:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
   .format input { margin: 3px 0 0; accent-color: var(--primary); }
   .format span { font-size: 12.5px; color: var(--muted); }
   .format b { display: block; font-size: 14px; font-weight: 500; color: var(--text-strong); }
-  #exportdlg .buttons { justify-content: flex-end; gap: 8px; }
+  dialog .buttons { justify-content: flex-end; gap: 8px; }
+  /* 周回ルートの候補の一覧。選んでいる候補の行に色を付ける */
+  #loops h2 { display: flex; justify-content: space-between; align-items: center; }
+  #loops table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #loops th { padding: 0 4px; color: var(--muted); font-size: 11.5px; font-weight: 400; text-align: right; }
+  #loops td { padding: 3px 4px; text-align: right; }
+  #loops th:first-child, #loops td:first-child { text-align: left; }
+  #loops tbody tr { cursor: pointer; }
+  #loops tbody tr:hover { background: var(--bg); }
+  #loops tbody tr[aria-current=true] { background: var(--primary-soft); color: var(--text-strong); font-weight: 500; }
+  .loop-line { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
   #map { grid-area: 1 / 2; min-height: 0; }
   .leaflet-container { font-family: var(--font-body); }
@@ -186,8 +196,18 @@
   <div id="top">
     <section class="row" style="justify-content: space-between">
       <h1>Cycling Route Planner</h1>
-      <button id="import">GPXを取り込む</button>
+      <div class="row" style="gap: 6px">
+        <button id="loop" aria-haspopup="dialog">周回ルートを作る</button>
+        <button id="import">GPXを取り込む</button>
+      </div>
       <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
+    </section>
+    <section id="loops" hidden>
+      <h2>周回ルートの候補<button class="x" id="loopsclose" aria-label="候補の一覧を閉じる">×</button></h2>
+      <table>
+        <thead><tr><th>候補</th><th>距離</th><th>獲得標高</th><th>幹線道路</th><th>往復</th></tr></thead>
+        <tbody id="looprows"></tbody>
+      </table>
     </section>
     <section>
       <h2>地点</h2>
@@ -284,6 +304,35 @@
   </form>
 </dialog>
 
+<dialog id="loopdlg" aria-labelledby="looptitle">
+  <form id="loopform" method="dialog">
+    <h2 id="looptitle">周回ルートを作る</h2>
+    <label class="field">距離 (km)
+      <input id="loopkm" type="number" min="10" max="200" step="1" inputmode="numeric" required>
+    </label>
+    <label class="field">獲得標高の目安 (m)
+      <input id="loopasc" type="number" min="0" max="20000" step="1" inputmode="numeric" placeholder="指定なし">
+    </label>
+    <label class="field">向き
+      <select id="loopdir">
+        <option value="">おまかせ</option>
+        <option value="n">北</option>
+        <option value="ne">北東</option>
+        <option value="e">東</option>
+        <option value="se">南東</option>
+        <option value="s">南</option>
+        <option value="sw">南西</option>
+        <option value="w">西</option>
+        <option value="nw">北西</option>
+      </select>
+    </label>
+    <div class="row buttons">
+      <button type="button" id="loopcancel">キャンセル</button>
+      <button class="primary">候補を作る</button>
+    </div>
+  </form>
+</dialog>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("ja-JP");
@@ -369,6 +418,7 @@ const NOGO_NOTE = "通らない場所を避ける経路が見つからないた�
 let route = null;     // {coords: [[lat, lon, ele]], stats, wpIndex?, waypoints?}
 let routeName = "";   // ルート名。取り込んだGPXの名前か、前に書き出したときの名前。空なら日付と距離から付ける
 const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
+let loops = null;     // 周回ルートの候補 [{waypoints, route}]。いまのルートがこの中の1本である間だけ、一覧と地図に出す
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
@@ -461,6 +511,15 @@ function draw() {
   placeGhost.setIcon(start ? icon("G", "goal") : icon("S", "start"));
   if (start && goal) movePlaceGhost();
   analyzeRoute();
+  // 周回ルートのほかの候補は、いまのルートの下に灰色の線で出す。線を押すとその候補に切り替える
+  shownLoops().forEach((c, i) => {
+    if (c.route === route) return;
+    const ll = c.route.coords.map(([lat, lon]) => [lat, lon]);
+    L.polyline(ll, { color: "#fff", weight: 7, opacity: 0.8, interactive: false }).addTo(lines);
+    L.polyline(ll, { color: "#667085", weight: 4, className: "loop-line", bubblingMouseEvents: false }).addTo(lines)
+      .bindTooltip(`候補${i + 1}`, { sticky: true })
+      .on("click", () => showLoop(c));
+  });
   if (route) {
     const ll = route.coords.map(([lat, lon]) => [lat, lon]);
     // 計算し直している間は、前のルートを薄くする
@@ -649,6 +708,7 @@ function drawSide() {
     li.querySelector("button").onclick = () => removeNogo(i);
     return li;
   }));
+  drawLoops();
   $("undo").disabled = !undoStack.length;
   $("redo").disabled = !redoStack.length;
 
@@ -676,6 +736,7 @@ function drawSide() {
   // AIは送った時点の軌跡をもとにルートを返すので、応答を待つ間は軌跡を差し替えない
   $("base").disabled = !route || routePending || busy;
   $("reverse").disabled = !(start && goal) || busy;
+  $("loop").disabled = busy; // AIがルートを書き換えている間は、候補でルートを置き換えない
   $("fit").classList.toggle("leaflet-disabled", !route);
   $("fit").setAttribute("aria-disabled", String(!route));
   drawProfile();
@@ -1193,6 +1254,103 @@ $("search").onsubmit = async (e) => {
   }
 };
 
+// ---- 周回ルートの候補 ----
+
+const LOOP_KEY = "cycling-planner-loop"; // 前回入れた条件 {km, ascent, dir}
+let loopSeq = 0;     // 候補を続けて作ったとき、前の結果で上書きしないため
+let loopRows = null; // 一覧に行を作ってある候補 (loops)
+
+// 一覧と地図に出す候補。候補を選んだあとでルートを変えたら出さない。元に戻せばまた出る
+const shownLoops = () => (!routePending && loops?.some((c) => c.route === route) ? loops : []);
+
+// 候補cをいまのルートにする。スタート・経由地・ゴールが置かれ、ほかのルートと同じように編集できる
+function showLoop(c) {
+  if (busy || c.route === route) return;
+  checkpoint();
+  routeSeq++; // 計算中の結果で上書きされないようにする
+  routePending = false;
+  setPoints(c.waypoints);
+  track = null;
+  trackReversed = false;
+  routeName = "";
+  nogos = c.route.nogos;
+  route = c.route;
+  setStatus("");
+  draw();
+}
+
+function drawLoops() {
+  const list = shownLoops();
+  $("loops").hidden = !list.length;
+  if (!list.length) return hoverLine.remove();
+  // 行は候補が変わったときだけ作り直す。キーボードで選んだ行からフォーカスを外さないため
+  if (loopRows !== list) {
+    loopRows = list;
+    $("looprows").replaceChildren(...list.map((c, i) => {
+      const tr = document.createElement("tr");
+      const s = c.route.stats;
+      tr.tabIndex = 0;
+      for (const text of [i + 1, `${s.distance_km} km`, s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-", `${Math.round((s.busy_road_km / s.distance_km) * 100)}%`, `${s.retraced_km} km`]) {
+        tr.insertCell().textContent = text;
+      }
+      tr.onclick = () => showLoop(c);
+      tr.onkeydown = (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        showLoop(c);
+      };
+      // カーソルを載せている候補を地図に示す
+      tr.onpointerenter = (e) => e.pointerType === "mouse" && hoverLine.setLatLngs(c.route.coords.map(([lat, lon]) => [lat, lon])).addTo(map).bringToBack();
+      tr.onpointerleave = () => hoverLine.remove();
+      return tr;
+    }));
+  }
+  list.forEach((c, i) => $("looprows").children[i].setAttribute("aria-current", String(c.route === route)));
+}
+
+$("loopsclose").onclick = () => { loops = null; draw(); };
+
+// 条件を入れる画面を開く。前回の条件を入れておく
+$("loop").onclick = () => {
+  if (!start) return setStatus("先にスタートを置いてください。", true);
+  let last = {};
+  try { last = JSON.parse(localStorage.getItem(LOOP_KEY)) ?? {}; } catch {}
+  $("loopkm").value = last.km ?? 50;
+  $("loopasc").value = last.ascent ?? "";
+  $("loopdir").value = last.dir ?? "";
+  $("loopdlg").showModal();
+  $("loopkm").select();
+};
+$("loopcancel").onclick = () => $("loopdlg").close();
+
+$("loopform").onsubmit = async (e) => {
+  e.preventDefault();
+  const km = Number($("loopkm").value), ascent = $("loopasc").value === "" ? null : Number($("loopasc").value), dir = $("loopdir").value || null;
+  $("loopdlg").close();
+  try { localStorage.setItem(LOOP_KEY, JSON.stringify({ km, ascent, dir })); } catch {}
+  const seq = ++loopSeq, from = start;
+  setStatus("周回ルートの候補を作成中");
+  $("status").classList.add("busy");
+  try {
+    const r = await fetch("/api/loops", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      // 取り込んだルートの上の位置 (at) は送らない。候補は取り込んだルートを使わない
+      body: JSON.stringify({ start: { lat: from.lat, lon: from.lon, name: from.name }, distance_km: km, ascent_m: ascent, direction: dir, prefs, nogos }),
+    });
+    const j = await r.json();
+    if (seq !== loopSeq) return;
+    if (!r.ok) throw new Error(j.error);
+    // 待っている間にスタートを動かしたか、AIがルートを書き換えているなら、候補は使わない
+    if (busy || start?.lat !== from.lat || start?.lon !== from.lon) return setStatus("");
+    loops = j.candidates;
+    showLoop(loops[0]);
+    map.fitBounds(loops.flatMap((c) => c.route.coords.map(([lat, lon]) => [lat, lon])), { padding: [30, 30] });
+  } catch (err) {
+    if (seq === loopSeq) setStatus(err.message, true);
+  }
+};
+
 // ---- GPX ----
 
 const VAGUE_NAME = /^(s|g|start|begin|finish|end|goal|スタート|ゴール)$/i; // 場所が分からないので使わない名前
@@ -1461,7 +1619,7 @@ async function send() {
   if (!text || busy) return;
   busy = true;
   $("send").disabled = true;
-  $("base").disabled = $("reverse").disabled = true;
+  $("base").disabled = $("reverse").disabled = $("loop").disabled = true;
   $("msg").value = "";
   bubble("user", text);
   history.push({ role: "user", content: text });
