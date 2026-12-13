@@ -17,6 +17,8 @@ const TOLERANCE_RATES = [0.15, 0.075, 0];
 const tolerance = (level) => (gain) => Math.max(10, gain * TOLERANCE_RATES[level]);
 const GENTLE_PCT = 2, GENTLE_SPLIT_M = 1000; // この勾配未満が続く両端は切り落とし、途中でこの距離以上続けば区切る
 const MIN_GAIN_M = 30, MIN_AVG_PCT = 3; // 採用する区間の標高差と平均勾配
+// 許容量を下げても平均勾配が足りない区間は、緩い上りの先に急な上りがある形なので、頂上までの平均がこの値以上になる所から始める
+const STEEP_PART_PCT = 4;
 
 // gridのfrom番目からto番目までの、上りの候補 [[最低点, 最高点]] (gridの番号)
 function candidates(grid, from, to, tol) {
@@ -28,6 +30,8 @@ function candidates(grid, from, to, tol) {
     else if (e < grid[start].ele) start = peak = i; // 上り始める前に下がった
     else if (grid[peak].ele - e > tol(grid[peak].ele - grid[start].ele)) {
       list.push([start, peak]);
+      // 頂上から下る途中の上り返し (許容量に収まる下りの後で、頂上より低い所までの上り) も拾えるよう、頂上から調べ直す
+      i = peak;
       start = peak = i;
     }
   }
@@ -108,16 +112,27 @@ export function analyze(coords, source = "route", { smooth, window } = SMOOTHING
         const gain = grid[to].ele - grid[from].ele;
         if (length <= 0 || gain < MIN_GAIN_M) continue;
         if ((gain / length) * 100 < MIN_AVG_PCT) {
-          if (level + 1 < TOLERANCE_RATES.length) collect(from, to, level + 1);
-          continue;
+          if (level + 1 < TOLERANCE_RATES.length) {
+            collect(from, to, level + 1);
+            continue;
+          }
+          let k = from + 1;
+          const steep = (k) => grid[to].ele - grid[k].ele >= MIN_GAIN_M &&
+            ((grid[to].ele - grid[k].ele) / (grid[to].x - grid[k].x)) * 100 >= STEEP_PART_PCT;
+          while (k < to && !steep(k)) k++;
+          if (k >= to) continue;
+          collect(from, k, level); // 手前の緩い部分にも別の上りがあれば拾う
+          from = k;
         }
         let max = -Infinity;
         for (let m = from; m <= to; m++) max = Math.max(max, grid[m].grade);
-        climbs.push({ from: grid[from].x, to: grid[to].x, gain, avg: (gain / length) * 100, max });
+        const [x0, x1, rise] = [grid[from].x, grid[to].x, grid[to].ele - grid[from].ele];
+        climbs.push({ from: x0, to: x1, gain: rise, avg: (rise / (x1 - x0)) * 100, max });
       }
     }
   };
   collect(0, grid.length - 1, 0);
+  climbs.sort((a, b) => a.from - b.from);
 
   // 最大勾配はルート全体から取る。上り区間に入らない短い坂のこともあるので、位置も返す
   const top = grid.reduce((m, p) => (p.grade > m.grade ? p : m));
