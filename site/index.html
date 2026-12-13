@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cycling Route Planner | 引いたルートを3Dで走ってみる自転車のルートプランナー</title>
-<meta name="description" content="車の少ない道で自転車のルートを引き、AIへの言葉の依頼で直せます。できたルートは国土地理院の航空写真と地形の上を3Dでたどれます。">
+<meta name="description" content="車の少ない道で自転車のルートを引き、AIへの言葉の依頼で直せます。上りの区間と勾配を確かめ、国土地理院の航空写真と地形の上を3Dでたどれます。">
 <meta property="og:title" content="Cycling Route Planner">
 <meta property="og:description" content="引いたルートを3Dで走ってみる自転車のルートプランナー">
 <!-- 公開時に og:image を絶対URLにし、og:url も入れる。リンクプレビューは相対パスを解決しないことが多い -->
@@ -80,10 +80,10 @@
         <p class="num">01</p>
         <h3>走る前に景色と起伏を3Dで確かめる</h3>
         <p>引いたルートを3D地形と航空写真の上でたどる映像を、計画の途中でもすぐに見られます。気になる区間は地図に戻って直してから見直せます。</p>
-        <p>見たい地点へ移ったり、速さや視点の高さを変えたりもできます。</p>
+        <p>映像の隅にはルート全体の地図が出て、いまの位置と見ている向きが分かります。標高プロファイルから見たい地点へ移れます。</p>
       </div>
       <figure class="feature-media">
-        <img src="img/fly-1.webp" alt="3D試走の画面。航空写真を貼った山あいの道をルートの線が進み、下に標高プロファイルと再生の操作パネルが出ている" loading="lazy" width="1600" height="900">
+        <img src="img/fly-1.webp" alt="3D試走の画面。航空写真を貼った山あいの道をルートの線が進み、下に標高プロファイル、右上にルート全体の地図が出ている" loading="lazy" width="1600" height="900">
       </figure>
     </article>
 
@@ -102,13 +102,25 @@
     <article class="feature">
       <div class="feature-text">
         <p class="num">03</p>
+        <h3>上りの区間と勾配を走る前に確かめる</h3>
+        <p>標高プロファイルを勾配で色分けし、上りの区間ごとに距離、標高差、平均と最大の勾配を一覧にします。区間を選ぶと地図がその上りに寄ります。標高と勾配は国土地理院の標高データから求めています。</p>
+        <p>地図は立体表示に切り替えられます。峠や谷、尾根の位置を見ながら、上りが斜面のどこを通るのかを確かめられます。</p>
+      </div>
+      <figure class="feature-media">
+        <img src="img/app-climb.webp" alt="上り区間の一覧で1つを選び、航空写真の立体表示でその上りが山の斜面に強調されている画面" loading="lazy" width="1440" height="900">
+      </figure>
+    </article>
+
+    <article class="feature rev">
+      <div class="feature-text">
+        <p class="num">04</p>
         <h3>言葉で頼んでルートを直す</h3>
-        <p>「獲得標高を1,500mくらいに」「近くの峠を経由して」「経由地2を外して」のように頼むと、AIが経由地を選んでルートを組み直します。同じ道の往復が増えないように調整します。</p>
+        <p>「獲得標高を1,500mくらいに」「近くの峠を経由して」「経由地2を外して」のように頼むと、AIが経由地を選んでルートを組み直します。上りの区間や補給地点もAIが見ているので、坂のきつさや立ち寄り先も頼めます。</p>
         <p>返事には未舗装の距離や交通量の多い区間など、走る前に知っておきたい点も入ります。峠や林道が通行止めになっていないかは、必要に応じてWebで調べます。</p>
         <ul class="examples" aria-label="依頼の例">
           <li>峠を越えてビーナスラインを走りたい。獲得標高は1,500mくらいで</li>
-          <li>峠を1つ入れて</li>
-          <li>交通量の多い国道は避けて</li>
+          <li>きつすぎない峠を1つ入れて</li>
+          <li>途中でコンビニに寄れるようにして</li>
         </ul>
       </div>
       <figure class="feature-media">
@@ -116,9 +128,21 @@
       </figure>
     </article>
 
+    <article class="feature">
+      <div class="feature-text">
+        <p class="num">05</p>
+        <h3>スタートを決めて周回ルートの候補から選ぶ</h3>
+        <p>スタート地点と距離の目安を入れると、そこから出て戻ってくるルートの候補が出ます。獲得標高の目安や向かう方角も指定できます。</p>
+        <p>候補は距離、獲得標高、未舗装の距離を見比べて選べます。選んだ候補は自分で引いたルートと同じように、ドラッグやAIへの依頼で直せます。</p>
+      </div>
+      <figure class="feature-media">
+        <img src="img/app-loops.webp" alt="周回ルートの候補が一覧に並び、地図にそれぞれの候補の線が出ている画面" loading="lazy" width="1440" height="900">
+      </figure>
+    </article>
+
     <article class="feature rev">
       <div class="feature-text">
-        <p class="num">04</p>
+        <p class="num">06</p>
         <h3>受け取ったGPXの一部だけを変える</h3>
         <p>取り込んだGPXのルートは計算し直さず、そのまま地図に表示します。マーカーや線をドラッグしたりAIに頼んだりして変えると、変えた所だけを計算し直し、ほかの区間は元のGPXの道を通ります。</p>
         <p>自分で引いたルートも、取り込んだGPXと同じように固定できます。以後の変更は動かした場所の周りに収まり、ほかの区間は動きません。</p>
@@ -136,19 +160,19 @@
     <ol class="steps">
       <li>
         <h3>地点を置く</h3>
-        <p>地図をクリックするか場所を検索して、スタートとゴールを置きます。交通量の少ない道を優先し、トンネルを避けたルートがすぐに出ます。</p>
+        <p>地図をクリックするか場所を検索して、スタートとゴールを置きます。交通量の少ない道を優先し、トンネルを避けたルートが出ます。周回ルートはスタートだけで作れます。</p>
       </li>
       <li>
         <h3>直す</h3>
-        <p>マーカーや線をドラッグするか、通りたくない場所を指定するか、AIに言葉で頼んで直します。</p>
+        <p>マーカーや線をドラッグするか、通らない場所を指定するか、AIに言葉で頼んで直します。</p>
       </li>
       <li>
-        <h3>3Dで確かめる</h3>
-        <p>3Dの映像で景色と起伏を見ます。気になる所があれば地図に戻って直します。</p>
+        <h3>上りと景色を確かめる</h3>
+        <p>上りの区間と勾配を見てから、3Dの映像で景色と起伏を確かめます。気になる所があれば地図に戻って直します。</p>
       </li>
       <li>
-        <h3>GPXで持ち出す</h3>
-        <p>GPXで保存し、GPXを読めるサイクルコンピューターやスマートフォンのアプリで走ります。</p>
+        <h3>書き出して走る</h3>
+        <p>GPXかFITで書き出し、サイクルコンピューターやスマートフォンのアプリで走ります。</p>
       </li>
     </ol>
   </div>
@@ -164,22 +188,34 @@
           <p>日本の山道や峠を走る前提の設定で、交通量の少ない道を優先し、トンネルを避けます。歩道、登山道、階段は通りません。国道やトンネルを通ってもよいときは、AIにそう伝えると引き直します。</p>
         </li>
         <li>
-          <h3>通りたくない場所を避ける</h3>
-          <p>地図上で通りたくない場所を指定すると、そこを避けてルートを引き直します。ルートの線をドラッグしたときも、元の道に戻らない経路を選びます。</p>
+          <h3>ルート沿いの補給地点を出す</h3>
+          <p>ルートの近くにあるコンビニ、道の駅、水場、トイレ、駅を地図と標高プロファイルに出します。地図の印からその場所を経由地にできます。</p>
+        </li>
+        <li>
+          <h3>トンネルや未舗装の区間を確かめる</h3>
+          <p>ルートの線を一般道、幹線道路、未舗装、トンネルで色分けし、それぞれの距離を出します。選ぶと地図と標高プロファイルでその区間が分かります。</p>
+        </li>
+        <li>
+          <h3>通らない場所を指定する</h3>
+          <p>通りたくない道や交差点を地図上で指定すると、そこを避けてルートを引き直します。ルートの線をドラッグしたときも、元の道に戻らない経路を選びます。</p>
+        </li>
+        <li>
+          <h3>マイルートに残す</h3>
+          <p>作ったルートに名前を付けてブラウザの中に残し、あとで一覧から開けます。作業中のルートも、ページを開き直すと続きから始められます。</p>
+        </li>
+        <li>
+          <h3>曲がり角の案内を付けて書き出す</h3>
+          <p>FITで書き出すと、曲がり角ごとの案内と名前を付けた経由地がコースに入ります。GPXでも書き出せます。</p>
         </li>
         <li>
           <h3>逆順</h3>
           <p>スタートとゴールを入れ替えて逆向きのルートにします。取り込んだ線は逆向きにたどり、一方通行を逆走する所だけを計算し直します。</p>
         </li>
-        <li>
-          <h3>標高プロファイルと地図の連動</h3>
-          <p>標高プロファイルをなぞると、地図にその位置が出ます。距離、獲得標高、トンネル、未舗装、幹線道路の距離も一緒に表示します。</p>
-        </li>
       </ul>
       <div class="more-media">
         <figure>
-          <img src="img/app-route.webp" alt="標高プロファイルの17.4km地点を指すと、地図のルート上にも同じ位置の印が出ている画面" loading="lazy" width="1440" height="900">
-          <figcaption>標高プロファイルで指した位置が地図にも出ます</figcaption>
+          <img src="img/app-pois.webp" alt="山あいのルートに沿ってコンビニやトイレなどの補給地点の印が並び、標高プロファイルにも同じ位置の印が出ている画面" loading="lazy" width="1440" height="900">
+          <figcaption>ルート沿いの補給地点が地図と標高プロファイルに出ます</figcaption>
         </figure>
       </div>
     </div>
@@ -189,7 +225,7 @@
 <section id="video" class="video">
   <div class="wrap">
     <h2 class="sec-title">1分でわかる紹介動画</h2>
-    <p class="sec-lead">スタートとゴールを置いてからAIに峠を経由させ、受け取ったGPXを一部だけ直して3Dで確かめるまでの流れです。</p>
+    <p class="sec-lead">ルートを引いてAIに峠を経由させ、上りと地形を確かめてから3Dで走ってみるまでの流れです。周回ルートの候補とGPXの直し方も入っています。</p>
     <div class="video-frame">
       <video src="media/intro.mp4" poster="img/intro-poster.webp" controls preload="none" playsinline></video>
     </div>
@@ -205,7 +241,11 @@
     </details>
     <details>
       <summary>どの機器で走れますか</summary>
-      <p>GPXファイルを読み込めるサイクルコンピューターやスマートフォンのアプリで使えます。</p>
+      <p>GPXかFITのファイルを読み込めるサイクルコンピューターやスマートフォンのアプリで使えます。FITには曲がり角ごとの案内が入ります。</p>
+    </details>
+    <details>
+      <summary>作ったルートはどこに残りますか</summary>
+      <p>マイルートに追加したルートと作業中のルートは、お使いのブラウザの中に残ります。サーバーには置かないので、ほかの端末で使うときはGPXで書き出して取り込みます。</p>
     </details>
     <details>
       <summary>登山道や歩道を通ることはありますか</summary>
@@ -213,7 +253,7 @@
     </details>
     <details>
       <summary>AIにはどんな頼み方ができますか</summary>
-      <p>距離や獲得標高の目安、経由したい峠や道路、外したい経由地、避けたい道やトンネルなどを、ふだんの言葉で伝えられます。AIは経由地や避ける場所を置き直してルートを引き、変えた内容と走る前の注意点を返します。</p>
+      <p>距離や獲得標高の目安、経由したい峠や道路、坂のきつさ、立ち寄りたい補給地点、外したい経由地、避けたい道やトンネルなどを、ふだんの言葉で伝えられます。AIは経由地や避ける場所を置き直してルートを引き、変えた内容と走る前の注意点を返します。</p>
     </details>
     <details>
       <summary>料金はかかりますか</summary>
@@ -236,11 +276,11 @@
     <p class="foot-brand">Cycling Route Planner</p>
     <h2>利用しているデータとソフトウェア</h2>
     <ul>
-      <li>地図と経路のデータ: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors（ODbL）</li>
+      <li>地図、経路、補給地点のデータ: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors（ODbL）</li>
       <li>経路計算: <a href="https://github.com/abrensch/brouter">BRouter</a></li>
       <li>航空写真、標高タイル、住所検索、3Dの地名: <a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>（地理院タイル、最適化ベクトルタイル）</li>
       <li>航空写真を縮小した範囲の衛星画像: Landsat8画像（GSI,TSIC,GEO Grid/AIST）、Landsat8画像（courtesy of the U.S. Geological Survey）、海底地形（GEBCO）</li>
-      <li>3Dの表示: <a href="https://maplibre.org/">MapLibre GL JS</a></li>
+      <li>立体表示と3D試走の表示: <a href="https://maplibre.org/">MapLibre GL JS</a>、<a href="https://github.com/protomaps/PMTiles">PMTiles</a></li>
       <li>場所の検索: Nominatim</li>
     </ul>
     <p class="license">ソースコードは <a href="https://github.com/aijnek/cycling-planner">GitHub</a> で公開しています（MITライセンス）。</p>

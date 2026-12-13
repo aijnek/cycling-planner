@@ -3,7 +3,8 @@ import {AbsoluteFill, Easing, interpolate, useCurrentFrame} from 'remotion';
 import {AppWindow, Background, C, Cam, Credit, Em, FONT, Headline, Meta, SHADOW, Shot, Tag, Trace, WIN, inOut, inout, out, prog} from './ui';
 import s23 from './meta/s2s3.json';
 import s4j from './meta/s4.json';
-const A = s23 as unknown as Meta, B = s4j as unknown as Meta;
+import s5j from './meta/s5.json';
+const A = s23 as unknown as Meta, B = s4j as unknown as Meta, L = s5j as unknown as Meta;
 const MAP_CREDIT = '地図 © OpenStreetMap contributors ・ 経路計算 BRouter';
 type Px = (p: number[]) => [number, number];
 
@@ -48,57 +49,88 @@ const Open: React.FC = () => {
   );
 };
 
-// ---- 5〜30秒: 2点を置く → AIに頼む
+// ---- 5〜27.5秒: 2点を置く → AIに頼む → 上りを選んで立体表示にする
+const MA = A.marks, R = MA.route1, RP = MA.reply;
+const XA = (m: number) => m + 270; // 収録のコマ番号 → 動画のコマ番号
 const K23: Cam[] = [
-  [0, 720, 405, 1], [64, 720, 405, 1], [108, 910, 345, 1.358], [196, 910, 345, 1.358], [252, 720, 405, 1], [262, 720, 405, 1], [304, 660, 700, 2.3], [398, 660, 700, 2.3], [438, 910, 480, 1.2],
-  [578, 910, 480, 1.2], [632, 0, 700, 2.2], [880, 0, 700, 2.2], [920, 0, 562, 1.8], [1012, 0, 562, 1.8], [1054, 720, 405, 1], [1222, 720, 405, 1], [1268, 0, 580, 2.0], [1600, 0, 580, 2.0],
+  [0, 720, 405, 1], [30, 720, 405, 1], [70, 906, 318, 1.3], [MA.route0 - 20, 906, 318, 1.3], [MA.route0 + 26, 720, 405, 1],
+  [300, 720, 405, 1], [340, 0, 810, 2.0], [MA.send + 6, 0, 810, 2.0], [MA.send + 44, 0, 562, 1.8], [R - 24, 0, 562, 1.8], [R + 16, 720, 405, 1],
+  [RP + 2, 720, 405, 1], [RP + 38, 0, 580, 2.0], [900, 0, 580, 2.0],
+  [944, 906, 510, 1.35], [MA.photo - 20, 906, 510, 1.35], [MA.photo + 14, 906, 300, 1.35], [MA.turned + 4, 906, 300, 1.35], [MA.turned + 40, 720, 405, 1], [1420, 720, 405, 1],
 ];
-const Delta: React.FC<{x: number; y: number; f: number; at: number; label: string; a: number; b: number; unit: string; digits?: number}> = ({x, y, f, at, label, a, b, unit, digits = 0}) => {
-  const p = prog(f, at, at + 24), n = prog(f, at + 14, at + 62, inout), q = prog(f, 1206, 1222);
+const Delta: React.FC<{x: number; y: number; f: number; at: number; out: number; label: string; a: number; b: number; unit: string; digits?: number}> = ({x, y, f, at, out, label, a, b, unit, digits = 0}) => {
+  const p = prog(f, at, at + 24), n = prog(f, at + 14, at + 62, inout), q = prog(f, out, out + 16);
   const s = (v: number) => v.toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
-  return <div style={{position: 'absolute', left: x, top: y, width: 400, background: 'rgba(255,255,255,.97)', borderRadius: 10, padding: '18px 28px 20px', fontFamily: FONT, color: C.ink, boxShadow: `0 14px 44px ${SHADOW(0.24)}`, opacity: p * (1 - q), transform: `translateX(${(1 - p) * 60}px)`}}>
-    <div style={{fontWeight: 700, fontSize: 26, color: C.muted}}>{label}<span style={{marginLeft: 16, fontSize: 24}}>変更前 {s(a)} {unit}</span></div>
-    <div style={{fontWeight: 700, fontSize: 66, lineHeight: 1.2, color: C.primary, fontVariantNumeric: 'tabular-nums'}}>{s(a + (b - a) * n)}<span style={{fontSize: 36, marginLeft: 10}}>{unit}</span></div>
+  return <div style={{position: 'absolute', left: x, top: y, width: 330, boxSizing: 'border-box', background: 'rgba(255,255,255,.97)', borderRadius: 10, padding: '14px 24px 16px', fontFamily: FONT, color: C.ink, boxShadow: `0 14px 44px ${SHADOW(0.24)}`, opacity: p * (1 - q), transform: `translateX(${(p - 1) * 60}px)`}}>
+    <div style={{fontWeight: 700, fontSize: 23, color: C.muted, whiteSpace: 'nowrap'}}>{label}<span style={{marginLeft: 14, fontSize: 21}}>変更前 {s(a)} {unit}</span></div>
+    <div style={{fontWeight: 700, fontSize: 58, lineHeight: 1.2, color: C.primary, fontVariantNumeric: 'tabular-nums'}}>{s(a + (b - a) * n)}<span style={{fontSize: 32, marginLeft: 10}}>{unit}</span></div>
   </div>;
 };
+// AIの返答にあった注意点。数値は data/ai2.json の返答のとおり
+const NOTES = [['最大勾配', '19', '%'], ['補給のない区間', '32', 'km'], ['冬期の通行止め', 'に注意', '']] as const;
 const Plan: React.FC = () => {
-  const F = useCurrentFrame(), f = 9 + F - 300; const d = A.data;
+  const F = useCurrentFrame(), f = F - 270; const d = A.data; // 新しい線が出るコマを15.0秒に合わせる
+  const notes = [d.notes[0] - 5, d.notes[1], d.notes[2] + 10, d.log.y + d.log.h - d.notes[1] - 6];
+  const upBox = [d.climbs.x - 4, d.legend.y - 3, d.climbs.w + 6, d.climbs.y + d.climbs.h - d.legend.y + 4];
   return <>
-    <Headline from={312} to={566}><Em>スタートとゴール</Em>を置くだけ</Headline>
-    <Headline from={566} to={722}><Em>車の少ない道</Em>を選び、<Em>トンネル</Em>も避ける</Headline>
-    <Headline from={722} to={900}>地図と<Em>標高</Em>が連動する</Headline>
-    <Headline from={900} to={1346} note="応答の待ち時間は短縮しています" noteAt={[1180, 1346]}>AIに<Em>言葉で頼む</Em></Headline>
-    <Headline from={1346} to={1536}><Em>峠</Em>を選んでルートを組み直す</Headline>
-    <Headline from={1536} to={1788}><Em>走る前の注意点</Em>も教えてくれる</Headline>
-    <AppWindow name="s2s3" meta={A} f={f} keys={K23} hide={(f > 652 && f < 846) || f > 1226} overlay={(px) => <>
-      <Ring px={px} r={d.stat[3]} p={inOut(f, 312, 328, 396, 408)} />
-      <Ring px={px} r={d.stat[5]} p={inOut(f, 334, 350, 396, 408)} />
-      {f > 1058 && f < 1226 ? <>
-        <Trace pts={d.line0b.map(px)} color="#5b6472" width={5} dash="14 10" opacity={inOut(f, 1060, 1072, 1208, 1222)} />
-        <Trace pts={d.line1.map(px)} t={prog(f, 1062, 1130, inout)} color={C.orange} width={8} glow opacity={1 - prog(f, 1176, 1206)} />
-        <Pins px={px} o={1 - prog(f, 1176, 1206)} pins={[['S', C.green, d.line1[0]], ['1', C.purple, d.wps1[0].slice(1)], ['2', C.purple, d.wps1[1].slice(1)], ['G', C.red, d.line1[d.line1.length - 1]]]} />
-        {(() => { const [x, y] = px(d.line0b[520]); return <Tag x={x - 92} y={y + 10} color="#5b6472" p={inOut(f, 1076, 1094, 1206, 1218)} size={26}>変更前</Tag>; })()}
-        {d.wps1.map((w: [string, number, number], i: number) => { const [x, y] = px([w[1], w[2]]); return <Tag key={w[0]} x={x + 100} y={y - 4} color={C.orange} p={inOut(f, 1092 + i * 12, 1110 + i * 12, 1206, 1218)}>{w[0]}</Tag>; })}
-        <Delta x={1150} y={430} f={f} at={1082} label="獲得標高" a={470} b={1672} unit="m" />
-        <Delta x={1150} y={610} f={f} at={1094} label="距離" a={34.6} b={52.9} unit="km" digits={1} />
+    <Headline from={312} to={XA(MA.route0)}><Em>スタートとゴール</Em>を置くだけ</Headline>
+    <Headline from={XA(MA.route0)} to={600}><Em>車の少ない道</Em>を選び、<Em>トンネル</Em>も避ける</Headline>
+    <Headline from={600} to={XA(R)} note="応答の待ち時間は短縮しています" noteAt={[XA(MA.send) + 14, XA(R)]}>AIに<Em>言葉で頼む</Em></Headline>
+    <Headline from={XA(R)} to={XA(RP)}><Em>峠</Em>を選んでルートを組み直す</Headline>
+    <Headline from={XA(RP)} to={1200}><Em>走る前の注意点</Em>も教えてくれる</Headline>
+    <Headline from={1200} to={XA(MA.relief)}><Em>上りの区間</Em>と<Em>勾配</Em>が色で分かる</Headline>
+    <Headline from={XA(MA.relief)} to={1650}><Em>立体表示</Em>で地形ごと確かめる</Headline>
+    <AppWindow name="s2s3" meta={A} f={f} keys={K23} overlay={(px) => <>
+      <Ring px={px} r={d.stat[3]} p={inOut(f, MA.route0 + 44, MA.route0 + 60, 296, 308)} />
+      <Ring px={px} r={d.stat[5]} p={inOut(f, MA.route0 + 56, MA.route0 + 72, 296, 308)} />
+      {f > R + 20 && f < RP ? <>
+        <Trace pts={d.line0b.map(px)} color="#5b6472" width={5} dash="14 10" opacity={inOut(f, R + 22, R + 34, RP - 22, RP - 8)} />
+        <Trace pts={d.line1.map(px)} t={prog(f, R + 24, R + 88, inout)} color={C.orange} width={8} glow opacity={1 - prog(f, RP - 40, RP - 12)} />
+        <Pins px={px} o={1 - prog(f, RP - 40, RP - 12)} pins={[['S', C.green, d.line1[0]], ...d.wps1.map((w: [string, number, number], i: number): [string, string, number[]] => [String(i + 1), C.purple, w.slice(1) as number[]]), ['G', C.red, d.line1[d.line1.length - 1]]]} />
+        {(() => { const [x, y] = px(d.line0b[330]); return <Tag x={x - 78} y={y} color="#5b6472" p={inOut(f, R + 36, R + 54, RP - 24, RP - 12)} size={26}>変更前</Tag>; })()}
+        {d.wps1.map((w: [string, number, number], i: number) => { const [x, y] = px([w[1], w[2]]); return <Tag key={w[0]} x={x + 92} y={y - 4} color={C.orange} p={inOut(f, R + 52 + i * 12, R + 70 + i * 12, RP - 24, RP - 12)}>{w[0]}</Tag>; })}
+        <Delta x={446} y={424} f={f} at={R + 40} out={RP - 26} label="獲得標高" a={d.stats0.ascent_m} b={d.stats1.ascent_m} unit="m" />
+        <Delta x={446} y={566} f={f} at={R + 52} out={RP - 26} label="距離" a={d.stats0.distance_km} b={d.stats1.distance_km} unit="km" digits={1} />
       </> : null}
-      <Ring px={px} r={[22, 592, 310, 138]} p={inOut(f, 1318, 1336, 1490, 1502)} pad={3} />
-      {f > 1330 ? ([['未舗装', '0.8', 'km'], ['交通量の多い道', '3', 'km'], ['冬季閉鎖', 'の可能性', '']] as const).map(([a, b, u], i) => {
-        const at = 1342 + i * 16, p = inOut(f, at, at + 24, 1490, 1502);
+      <Ring px={px} r={notes} p={inOut(f, MA.scrolled + 4, MA.scrolled + 22, 894, 906)} pad={3} />
+      {f > MA.scrolled ? NOTES.map(([a, b, u], i) => {
+        const at = MA.scrolled + 10 + i * 14, p = inOut(f, at, at + 24, 894, 906);
         return <div key={a} style={{position: 'absolute', left: 1010, top: 78 + i * 178, width: 500, height: 150, boxSizing: 'border-box', background: 'rgba(255,255,255,.97)', borderRadius: 10, borderLeft: `12px solid ${C.orange}`, padding: '20px 30px', fontFamily: FONT, color: C.ink, boxShadow: `0 14px 44px ${SHADOW(0.22)}`, opacity: p, transform: `translateX(${(1 - p) * 60}px)`}}>
-          {u ? <><div style={{fontWeight: 700, fontSize: 28, color: C.muted}}>{a}</div><div style={{fontWeight: 700, fontSize: 58, lineHeight: 1.2}}>{b}<span style={{fontSize: 34, marginLeft: 8}}>{u}</span></div></> : <div style={{fontWeight: 700, fontSize: 44, height: '100%', display: 'flex', alignItems: 'center'}}>{a}{b}</div>}
+          {u ? <><div style={{fontWeight: 700, fontSize: 28, color: C.muted}}>{a}</div><div style={{fontWeight: 700, fontSize: 58, lineHeight: 1.2}}>{b}<span style={{fontSize: 34, marginLeft: 8}}>{u}</span></div></> : <div style={{fontWeight: 700, fontSize: 40, height: '100%', display: 'flex', alignItems: 'center', whiteSpace: 'nowrap'}}>{a}{b}</div>}
         </div>;
       }) : null}
+      <Ring px={px} r={upBox} p={inOut(f, 936, 952, MA.climb + 40, MA.climb + 52)} pad={3} />
+    </>} />
+    <Credit>{MAP_CREDIT}{F >= XA(MA.photo) ? ' ・ 写真と標高は国土地理院の地理院タイルを加工して作成' : ''}</Credit>
+  </>;
+};
+
+// ---- 27.5〜35秒: スタートだけを置いて周回ルートの候補を作り、1本に決める
+const ML = L.marks;
+const K5: Cam[] = [
+  [0, 720, 405, 1], [ML.open + 2, 720, 405, 1], [ML.open + 28, L.data.dialog.cx, L.data.dialog.cy, 1.55], [ML.go + 10, L.data.dialog.cx, L.data.dialog.cy, 1.55],
+  [ML.loops + 6, 600, 337, 1.2], [ML.decide - 6, 600, 337, 1.2], [ML.decide + 34, 720, 405, 1], [470, 720, 405, 1],
+];
+const Loops: React.FC = () => {
+  const F = useCurrentFrame(), f = F - 1650; const d = L.data;
+  const rows = [d.rows[0].box[0] - 2, d.rows[0].box[1] - 26, d.rows[0].box[2] + 4, d.rows[2].box[1] + d.rows[2].box[3] - d.rows[0].box[1] + 28];
+  return <>
+    <Headline from={1650} to={1650 + ML.loops}><Em>スタート</Em>と<Em>距離の目安</Em>だけで</Headline>
+    <Headline from={1650 + ML.loops} to={2100}><Em>周回ルート</Em>の候補が出る</Headline>
+    <AppWindow name="s5" meta={L} f={f} keys={K5} style={{opacity: prog(F, 1650, 1658)}} overlay={(px) => <>
+      <Ring px={px} r={rows} p={inOut(f, ML.loops + 10, ML.loops + 26, ML.pick2 - 14, ML.pick2 - 2)} pad={3} />
     </>} />
     <Credit>{MAP_CREDIT}</Credit>
   </>;
 };
 
-// ---- 30〜42.5秒: GPXを取り込んで一部だけ変える
+// ---- 35〜42.5秒: GPXを取り込んで一部だけ変える
+const MB = B.marks;
 const K4: Cam[] = [
-  [0, 720, 405, 1], [188, 720, 405, 1], [250, 888, 320, 1.42], [690, 888, 320, 1.42], [744, 720, 405, 1],
+  [0, 720, 405, 1], [MB.import + 2, 720, 405, 1], [MB.import + 26, B.data.opendlg.cx, B.data.opendlg.cy, 1.5], [MB.gpx + 12, B.data.opendlg.cx, B.data.opendlg.cy, 1.5], [MB.gpx + 46, 720, 405, 1],
+  [MB.loaded + 4, 720, 405, 1], [MB.loaded + 50, 888, 320, 1.42], [MB.view3d - 40, 888, 320, 1.42], [MB.view3d - 6, 720, 405, 1],
   // 書き出しの画面を開いたら、右にサイクルコンピューターの絵を置けるよう、画面を左に寄せて拡大する
-  [B.marks.export, 720, 405, 1], [B.marks.export + 26, B.data.dialog.cx + 180, B.data.dialog.cy, 1.5], [B.marks.export + 400, B.data.dialog.cx + 180, B.data.dialog.cy, 1.5],
+  [MB.export, 720, 405, 1], [MB.export + 26, B.data.dialog.cx + 180, B.data.dialog.cy, 1.5], [MB.export + 400, B.data.dialog.cx + 180, B.data.dialog.cy, 1.5],
 ];
 const FileCard: React.FC<{s?: number; style?: React.CSSProperties}> = ({s = 1, style}) => (
   <div style={{display: 'flex', alignItems: 'center', gap: 22 * s, background: '#fff', borderRadius: 10 * s, padding: `${22 * s}px ${36 * s}px ${22 * s}px ${26 * s}px`, boxShadow: `0 22px 60px ${SHADOW(0.3)}`, fontFamily: FONT, fontWeight: 700, fontSize: 48 * s, color: C.ink, whiteSpace: 'nowrap', ...style}}>
@@ -106,23 +138,25 @@ const FileCard: React.FC<{s?: number; style?: React.CSSProperties}> = ({s = 1, s
     渋峠.gpx
   </div>
 );
+// 収録は12.5秒あるので、開くまでと取り込みを速め、計算し直した直後の止まっている所を延ばして7.5秒に収める
+const GR = 318; // 計算し直した線が出る、場面の中でのコマ
+const editFrame = (g: number) => g < 28 ? g * 2 : g < 95 ? 56 + (g - 28) * 74 / 67 : g < 139 ? 130 + (g - 95) * 1.5 : g < 348 ? 196 + (g - 139) : g < 405 ? 405 : g;
 const Edit: React.FC = () => {
-  const F = useCurrentFrame(), f = 15 + F - 1800; const d = B.data, [, i1, , i3] = d.st1.wpIndex;
-  const hl = 1 - prog(f, 678, 694);
+  const F = useCurrentFrame(), g = F - 2100, f = editFrame(g); const d = B.data, [, i1, , i3] = d.st1.wpIndex;
+  const hl = 1 - prog(g, MB.view3d - 44, MB.view3d - 30);
   return <>
-    <Headline from={1800} to={2090}>もらった<Em>GPX</Em>を取り込んで</Headline>
-    <Headline from={2090} to={2254}><Em color={C.orange}>変えたい所</Em>を引っぱるだけ</Headline>
-    <Headline from={2254} to={2538}><Em color={C.orange}>そこだけ</Em>計算し直し、残りは元の線のまま</Headline>
-    <AppWindow name="s4" meta={B} f={f} keys={K4} overlay={(px, z) => <>
-      {f > 86 && f < 196 ? (() => {
-        const p = prog(f, 88, 116), q = prog(f, 160, 180, Easing.in(Easing.cubic)); const [x0, y0] = px([303, 30]), [x1, y1] = [980, 400];
+    <Headline from={2100} to={2100 + 159}>もらった<Em>GPX</Em>を取り込んで</Headline>
+    <Headline from={2100 + 159} to={2560}><Em color={C.orange}>変えたい所だけ</Em>計算し直す</Headline>
+    <AppWindow name="s4" meta={B} f={f} keys={K4} style={{opacity: prog(F, 2100, 2108)}} overlay={(px, z) => <>
+      {f > MB.gpx + 2 && f < MB.loaded + 16 ? (() => {
+        const p = prog(f, MB.gpx + 4, MB.gpx + 30), q = prog(f, MB.loaded - 12, MB.loaded + 12, Easing.in(Easing.cubic)); const [x0, y0] = px([d.opengpx.cx, d.opengpx.cy]), [x1, y1] = [980, 400];
         return <FileCard style={{position: 'absolute', left: x0 + (x1 - x0) * p, top: y0 + (y1 - y0) * p, transform: `translate(-50%,-50%) scale(${(0.3 + 0.7 * p) * (1 + 0.35 * q)})`, opacity: Math.min(1, p * 2) * (1 - q)}} />;
       })() : null}
-      {f > 464 && f < 700 ? <>
-        <Trace pts={d.line1.slice(i1, i3 + 1).map(px)} t={prog(f, 467, 535, inout)} color={C.orange} width={9} glow opacity={hl} />
+      {g > GR && g < MB.view3d - 28 ? <>
+        <Trace pts={d.line1.slice(i1, i3 + 1).map(px)} t={prog(g, GR + 2, GR + 36, inout)} color={C.orange} width={9} glow opacity={hl} />
         <Pins px={px} o={hl} z={z} pins={[['1', C.purple, d.line1[i1]], ['2', C.purple, d.drop], ['3', C.purple, d.line1[i3]]]} />
-        {(() => { const [x, y] = px([728, 262]); return <Tag x={x} y={y} color={C.orange} p={Math.min(hl, prog(f, 520, 540))} size={34}>計算し直した区間</Tag>; })()}
-        {(() => { const [x, y] = px(d.line1[Math.round(i1 * 0.55)]); return <Tag x={x + 170} y={y - 40} color={C.purple} p={Math.min(hl, prog(f, 546, 566))} size={34}>元の線のまま</Tag>; })()}
+        {(() => { const [x, y] = px([728, 262]); return <Tag x={x} y={y} color={C.orange} p={Math.min(hl, prog(g, GR + 10, GR + 24))} size={34}>計算し直した区間</Tag>; })()}
+        {(() => { const [x, y] = px(d.line1[Math.round(i1 * 0.55)]); return <Tag x={x + 170} y={y - 40} color={C.purple} p={Math.min(hl, prog(g, GR + 16, GR + 30))} size={34}>元の線のまま</Tag>; })()}
       </> : null}
     </>} />
     <Credit>{MAP_CREDIT}</Credit>
@@ -130,7 +164,8 @@ const Edit: React.FC = () => {
 };
 
 // ---- 42.5〜52.5秒: 3D
-const FLY: [string, number, number, number][] = [['f5a', 2550, 2775, 275], ['f5b', 2775, 2963, 239], ['f5c', 2963, 3181, 239]];
+// 映像の名前、始まりと終わりのコマ、最後のコマ番号、映像の何コマ目から使うか
+const FLY: [string, number, number, number, number][] = [['f5a', 2550, 2775, 275, 0], ['f5b', 2775, 2963, 239, 20], ['f5c', 2963, 3181, 239, 0]];
 const Fly: React.FC = () => {
   const F = useCurrentFrame(); const cut = FLY.find((c) => F < c[2])!;
   const p = prog(F, 2548, 2584, inout), q = prog(F, 3142, 3170, inout);
@@ -138,11 +173,11 @@ const Fly: React.FC = () => {
   const k = WIN.w / 1440, v = B.data.view3d, l0 = WIN.x + v.x * k, t0 = WIN.y + v.y * k, r0 = 1920 - l0 - v.w * k, b0 = 1080 - t0 - v.h * k;
   const m = (a: number, z: number) => a * (1 - p) + z * q;
   const clip = `inset(${m(t0, WIN.y)}px ${m(r0, 160)}px ${m(b0, 1080 - WIN.y - WIN.h)}px ${m(l0, WIN.x)}px round ${10 * (1 - p) + WIN.r * q}px)`;
-  const t = prog(F, 2590, 2620), u = prog(F, 3128, 3142);
+  const t = prog(F, 2590, 2620), u = prog(F, 3128, 3142), w = prog(F, FLY[1][1] - 6, FLY[1][1] + 6, Easing.in(Easing.cubic)), v2 = prog(F, FLY[1][1] + 8, FLY[1][1] + 34); // 2本目の映像に替わる所でテロップも替える
   return <AbsoluteFill style={{clipPath: clip, opacity: 1 - prog(F, 3164, 3180, inout)}}>
-    <Shot name={cut[0]} f={F - cut[1]} last={cut[3]} />
-    <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(27,24,18,.72) 0, rgba(27,24,18,.48) 130px, rgba(27,24,18,0) 290px)', opacity: t * (1 - u)}} />
-    <div style={{position: 'absolute', left: 96, top: 52, fontFamily: FONT, fontWeight: 700, fontSize: 68, color: '#fff', textShadow: `0 2px 24px ${SHADOW(0.5)}`, opacity: t * (1 - u), transform: `translateY(${(1 - t) * 34}px)`}}>走る前に景色と起伏を3Dで確かめる</div>
+    <Shot name={cut[0]} f={F - cut[1] + cut[4]} last={cut[3]} />
+    {/* 山や峠の名前が上から下へ流れてくるので、文字どうしが重ならないようテロップに地を敷く */}
+    {[['走る前に景色と起伏を3Dで確かめる', t * (1 - w), (1 - t) * 34 - w * 22], ['山や峠の名前といまの位置も分かる', v2 * (1 - u), (1 - v2) * 34]].map(([text, o, y]) => <div key={text} style={{position: 'absolute', left: 64, top: 40, padding: '6px 34px 10px', borderRadius: 12, background: 'rgba(27,24,18,.84)', fontFamily: FONT, fontWeight: 700, fontSize: 68, color: '#fff', opacity: o as number, transform: `translateY(${y}px)`}}>{text}</div>)}
   </AbsoluteFill>;
 };
 
@@ -161,18 +196,19 @@ const Computer: React.FC<{p: number; t: number}> = ({p, t}) => {
         <circle cx={line[line.length - 1][0]} cy={line[line.length - 1][1]} r={11} fill={C.red} stroke="#fff" strokeWidth={4} />
       </svg>
       <div style={{display: 'flex', padding: '18px 24px', justifyContent: 'space-between'}}>
-        {[['距離', '64.1', 'km'], ['獲得標高', '1,918', 'm']].map(([a, b, c]) => <div key={a}><div style={{fontWeight: 700, fontSize: 22, color: C.muted}}>{a}</div><div style={{fontWeight: 700, fontSize: 38, lineHeight: 1.3}}>{b}<span style={{fontSize: 22, marginLeft: 4}}>{c}</span></div></div>)}
+        {[['距離', String(B.data.st1.stats.distance_km), 'km'], ['獲得標高', B.data.st1.stats.ascent_m.toLocaleString('en-US'), 'm']].map(([a, b, c]) => <div key={a}><div style={{fontWeight: 700, fontSize: 22, color: C.muted}}>{a}</div><div style={{fontWeight: 700, fontSize: 38, lineHeight: 1.3}}>{b}<span style={{fontSize: 22, marginLeft: 4}}>{c}</span></div></div>)}
       </div>
     </div>
     <div style={{display: 'flex', justifyContent: 'center', gap: 46, marginTop: 14}}>{[0, 1, 2].map((i) => <div key={i} style={{width: 54, height: 10, borderRadius: 5, background: '#4b546b'}} />)}</div>
   </div>;
 };
 const Save: React.FC = () => {
-  // 書き出しボタンを押す少し前から見せる。at は書き出しの画面で「書き出す」を押したコマ
-  const F = useCurrentFrame(), f = B.marks.export - 22 + F - 3150; const at = B.marks.save;
+  // 書き出しボタンを押す少し前から見せる。書き出しの画面が開いたあと、カーソルが動くだけの30コマは倍速で送る
+  // at は書き出しの画面で「書き出す」を押したコマ
+  const F = useCurrentFrame(), g = F - 3170, f = B.marks.export + (g < 14 ? g : g < 29 ? 14 + (g - 14) * 2 : g + 15); const at = B.marks.save;
   const p = prog(f, at + 4, at + 32, inout), c = prog(f, at - 6, at + 20), land = prog(f, at + 28, at + 38);
   return <>
-    <Headline from={3168} to={3288}><Em>GPX</Em>を書き出してサイコンで走る</Headline>
+    <Headline from={3168} to={3288}><Em>GPX</Em>や<Em>FIT</Em>で書き出してサイコンで走る</Headline>
     <AppWindow name="s4" meta={B} f={f} keys={K4} overlay={(px) => {
       const [x0, y0] = px([B.data.exportok.cx, B.data.exportok.cy]);
       const x = x0 + (1270 - x0) * p, y = y0 + (430 - y0) * p - Math.sin(p * Math.PI) * 170;
@@ -208,8 +244,9 @@ export const Movie: React.FC = () => {
   return (
     <AbsoluteFill style={{background: C.bg}}>
       {f > 286 && f < 3320 ? <Background /> : null}
-      {f >= 288 && f < 1800 ? <Plan /> : null}
-      {f >= 1800 && f < 2590 ? <Edit /> : null}
+      {f >= 288 && f < 1650 ? <Plan /> : null}
+      {f >= 1650 && f < 2100 ? <Loops /> : null}
+      {f >= 2100 && f < 2590 ? <Edit /> : null}
       {f >= 3140 && f < 3320 ? <Save /> : null}
       {f >= 2548 && f < 3180 ? <Fly /> : null}
       {f < 314 ? <AbsoluteFill style={{clipPath: `inset(${WIN.y * k}px ${160 * k}px ${28 * k}px ${160 * k}px round ${WIN.r * k}px)`, opacity: 1 - prog(f, 300, 314)}}><Open /></AbsoluteFill> : null}

@@ -5,3 +5,6 @@ public/
 audio/*.wav
 cap/cache/
 cap/.profile-*/
+cap/x.mjs
+data/route0.json
+.venv/
