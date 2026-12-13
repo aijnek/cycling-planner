@@ -9,9 +9,14 @@ await page.evaluate(() => __clock.manual());
 await S.wait(0.5);
 const imp = await S.box('#import');
 await S.move(imp.cx, imp.cy, 0.7); await S.wait(0.1);
-const chooser = page.waitForFileChooser();
 S.mark('import'); await S.click();
-await S.wait(1.0);
+// 「開く」の画面で「GPXファイルから」を押す
+await S.wait(0.2);
+const gpx = await S.box('#opengpx');
+await S.move(gpx.cx, gpx.cy, 0.35); await S.wait(0.05);
+const chooser = page.waitForFileChooser();
+await S.click();
+await S.wait(0.5);
 await (await chooser).accept(['data/渋峠.gpx']);
 while (!(await page.evaluate(() => __state().route))) await S.frame();
 S.mark('loaded'); await S.wait(0.6);
