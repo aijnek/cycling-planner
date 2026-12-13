@@ -71,8 +71,8 @@ const Plan: React.FC = () => {
     <Headline from={1346} to={1536}><Em>峠</Em>を選んでルートを組み直す</Headline>
     <Headline from={1536} to={1788}><Em>走る前の注意点</Em>も教えてくれる</Headline>
     <AppWindow name="s2s3" meta={A} f={f} keys={K23} hide={(f > 652 && f < 846) || f > 1226} overlay={(px) => <>
-      <Ring px={px} r={d.stat[2]} p={inOut(f, 312, 328, 396, 408)} />
-      <Ring px={px} r={d.stat[4]} p={inOut(f, 334, 350, 396, 408)} />
+      <Ring px={px} r={d.stat[3]} p={inOut(f, 312, 328, 396, 408)} />
+      <Ring px={px} r={d.stat[5]} p={inOut(f, 334, 350, 396, 408)} />
       {f > 1058 && f < 1226 ? <>
         <Trace pts={d.line0b.map(px)} color="#5b6472" width={5} dash="14 10" opacity={inOut(f, 1060, 1072, 1208, 1222)} />
         <Trace pts={d.line1.map(px)} t={prog(f, 1062, 1130, inout)} color={C.orange} width={8} glow opacity={1 - prog(f, 1176, 1206)} />
@@ -152,7 +152,7 @@ const Computer: React.FC<{p: number; t: number}> = ({p, t}) => {
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min(268 / (x1 - x0), 250 / (y1 - y0));
   const line = pts.filter((_, i) => i % 6 === 0).map((a): [number, number] => [(a[0] - (x0 + x1) / 2) * k + 170, (a[1] - (y0 + y1) / 2) * k + 178]);
   const n = Math.max(2, Math.round(line.length * t));
-  return <div style={{width: 396, height: 600, borderRadius: 62, background: 'linear-gradient(160deg,#333a4d,#171b28)', boxShadow: `0 40px 90px ${SHADOW(0.5)}, inset 0 2px 0 rgba(255,255,255,.2)', padding: 28, boxSizing: 'border-box', opacity: Math.min(1, p * 1.6), transform: `translateY(${(1 - p) * 120}px) rotate(${(1 - p) * 5}deg)`}}>
+  return <div style={{width: 396, height: 600, borderRadius: 62, background: 'linear-gradient(160deg,#333a4d,#171b28)', boxShadow: `0 40px 90px ${SHADOW(0.5)}, inset 0 2px 0 rgba(255,255,255,.2)`, padding: 28, boxSizing: 'border-box', opacity: Math.min(1, p * 1.6), transform: `translateY(${(1 - p) * 120}px) rotate(${(1 - p) * 5}deg)`}}>
     <div style={{width: 340, height: 506, borderRadius: 30, background: '#f3f6ee', overflow: 'hidden', position: 'relative', fontFamily: FONT, color: C.ink}}>
       <svg width={340} height={350} style={{background: '#dfeccf', display: 'block'}}>
         <path d={'M' + line.map((a) => a.join(' ')).join('L')} fill="none" stroke="#fff" strokeWidth={13} strokeLinejoin="round" opacity={0.75} />
