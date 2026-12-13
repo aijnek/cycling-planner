@@ -282,7 +282,9 @@ const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("ja-JP");
 
 // クリックは地点の追加に使う。ダブルクリックでのズームは、1回目のクリックで地点が置かれてしまうので使わない
-const map = L.map("map", { doubleClickZoom: false }).setView([35.72, 139.25], 11);
+// Shift+ドラッグで囲んだ範囲に拡大する (LeafletのboxZoom)。ふつうのドラッグは地図の移動とルートの編集に使う
+const map = L.map("map", { doubleClickZoom: false, zoomControl: false }).setView([35.72, 139.25], 11);
+L.control.zoom({ zoomInTitle: "拡大 (Shift+ドラッグで囲んだ範囲を拡大)", zoomOutTitle: "縮小" }).addTo(map);
 const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -483,7 +485,7 @@ function draw() {
       .on("mousedown", startRouteDrag)
       .on("mouseover", () => thicken(3))
       .on("mousemove", (e) => {
-        if (!map.dragging.enabled()) return; // 線を引っ張っている間は出さない
+        if (!map.dragging.enabled() || map.boxZoom.moved()) return; // 線を引っ張っている間と範囲を囲んでいる間は出さない
         const at = { lat: e.latlng.lat, lon: e.latlng.lng };
         const on = closestOnRoute(at);
         grip.setLatLng([on.lat, on.lon]).addTo(map);
@@ -684,6 +686,8 @@ const hoverDot = L.circleMarker([0, 0], { radius: 6, color: "#fff", weight: 2, f
 
 // ルートの線にカーソルを載せたとき、つかめる場所を示す丸印
 const grip = L.circleMarker([0, 0], { radius: 8, color: "#4c3fe0", weight: 3, fillColor: "#fff", fillOpacity: 1, interactive: false });
+// Shift+ドラッグで範囲を囲み始めたら、ルートの線の上で出していた丸印と標高プロファイルの縦線を消す
+map.on("boxzoomstart", () => { grip.remove(); showAt(); });
 
 // 標高プロファイルのi番目の点を、プロファイル上の縦線と地図上の丸印の両方で示す。iを省くと消す。dotがfalseなら地図上の丸印は出さない
 function showAt(i, dot = true) {
@@ -997,6 +1001,7 @@ function addVia(p, near = p, avoid) {
 let routeDragged = false; // ルートの線を引っ張って離した直後のクリックでは、地点を置かない
 
 function startRouteDrag(e) {
+  if (e.originalEvent.shiftKey) return; // Shift+ドラッグは範囲の拡大に使う
   e.originalEvent.preventDefault();
   map.dragging.disable();
   grip.remove();
@@ -1106,8 +1111,8 @@ function movePlaceGhost(at) {
   if (on) placeGhost.setLatLng(at).addTo(map);
   else placeGhost.remove();
 }
-// 地図を動かしている間と、ボタン・メニュー・マーカーの上では出さない
-map.on("mousemove", (e) => movePlaceGhost(!map.dragging.moving() && !e.originalEvent.target.closest(".leaflet-control, .leaflet-popup, .leaflet-marker-icon") ? e.latlng : null));
+// 地図を動かしている間と範囲を囲んでいる間、ボタン・メニュー・マーカーの上では出さない
+map.on("mousemove", (e) => movePlaceGhost(!map.dragging.moving() && !map.boxZoom.moved() && !e.originalEvent.target.closest(".leaflet-control, .leaflet-popup, .leaflet-marker-icon") ? e.latlng : null));
 map.on("mouseout", () => movePlaceGhost());
 
 // ダブルクリックの2回目が、1回目で置いたマーカーの削除メニューを開かないようにする
