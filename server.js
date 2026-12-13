@@ -2,6 +2,7 @@ import http from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import Anthropic from "@anthropic-ai/sdk";
+import { analyze } from "./grade.js";
 
 const PORT = Number(process.env.PORT) || 5173;
 const BROUTER = "http://localhost:17777/brouter"; // compose.yaml のBRouterコンテナ
@@ -442,8 +443,32 @@ function detourWrongWay(waypoints, nogos, track, roads) {
 // reversedは、軌跡が取り込んだ向きと逆になっているか。逆なら、一方通行を逆走する所は軌跡を使わずに計算する
 async function planRoute(waypoints, prefs, nogos, track, reversed) {
   const route = await (track ? planOnTrack(waypoints, prefs, nogos, track, reversed) : computeRoute(waypoints, prefs, nogos));
-  Object.assign(route.stats, retraced(route.coords));
+  Object.assign(route.stats, retraced(route.coords), climbStats(route.coords));
   return route;
+}
+
+// 最大勾配と上り区間 (画面の標高プロファイルと同じ求め方)。標高のないルートではnull
+function climbStats(coords) {
+  const pts = coords.filter((c) => c[2] != null);
+  const { xs, grid, max, climbs } = analyze(pts);
+  if (!grid.length) return { max_grade_pct: null, climbs: null };
+  // スタートからの距離dにあたる点
+  const at = (d) => {
+    const c = pts[Math.max(0, xs.findIndex((x) => x >= d))];
+    return { lat: +c[0].toFixed(5), lon: +c[1].toFixed(5) };
+  };
+  return {
+    max_grade_pct: Math.round(max),
+    climbs: climbs.map((c) => ({
+      from_km: toKm(c.from),
+      length_km: toKm(c.to - c.from),
+      gain_m: Math.round(c.gain),
+      avg_grade_pct: +c.avg.toFixed(1),
+      max_grade_pct: Math.round(c.max),
+      bottom: at(c.from),
+      top: at(c.to),
+    })),
+  };
 }
 
 async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
@@ -616,6 +641,8 @@ The app's standing defaults are traffic "very_low" and avoid_tunnels true, and t
 How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used. The router favours paved roads and has no setting to prefer unpaved ones, so to include a forest or farm track, put via points on it. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by double-clicking the map or by dragging the route line away from a spot, and sees each as a cross on the map, which the app calls 通行禁止. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user.
 
 plan_route also returns retraced_km, the distance ridden on road the route has already ridden in either direction, and retraced_sections, which gives where each such stretch starts (from) and ends (to) and its length. A via point that is off the natural line makes the route ride out to it and back along the same road, and then a section starts at that via point. Riders usually prefer a loop or a through route to an out-and-back, so treat retraced distance as a cost to keep down, not as something forbidden. Choose via points the route can pass through, and when a result has a retraced section longer than about 1 km, try to remove it: move that via point onto a road that carries on (over the pass and down the far side, or back along a different valley), or swap it for another climb or detour that fits into a loop. Do this even when distance and ascent already meet the request, within two or three extra plan_route calls; a result inside the 20% range with no long retraced section is better than one closer to the target that has one. Keep a retraced section when the user asked for an out-and-back or for a place with only one road in (a dead-end summit, a lookout), when the start and goal share the road next to them, or when every alternative misses the request by more, and then say in one sentence of the reply where the out-and-back is and how long.
+
+plan_route also returns max_grade_pct and climbs, the sustained climbs of the route (at least 1 km long and 3% on average) in riding order, each with from_km (distance from the start), length_km, gain_m, avg_grade_pct, max_grade_pct and its bottom and top coordinates. The user sees the same list beside the elevation profile, numbered from 1 in riding order, so "climb 2" (上り2) means the second entry. Use these figures for requests about how hard the climbing is (a pass that is not too steep, nothing over 8%, one long climb rather than several short ones): compare candidate passes or valleys by avg_grade_pct and max_grade_pct, and if a pass is too steep from one side, try another pass, or crossing it in the other direction when the request allows it. The grades come from a coarse elevation model smoothed over a few hundred metres, so treat them as approximate: a short ramp can be steeper than max_grade_pct, and a difference of a point or two is not meaningful. Both are null when the route has no elevation.
 
 When <map_state> has imported_track, the user imported an existing route from a GPX file and wants to modify it, not replace it. imported_track lists sample points along it in riding order, each with "at", its index on the full track. Between two consecutive waypoints that both have "at", with the second larger, the app keeps the imported line exactly as it is; every other stretch is computed by the routing engine. So keep "at" on the waypoints that have it, and to change one part, add a waypoint with "at" just before it and one just after it (any index on the track works, not only the sampled ones), with your new via points without "at" between them. Pick these two close to the part being changed. Dropping "at" from a waypoint, or removing such a waypoint next to a changed part, recomputes the whole stretch up to the neighbouring waypoints, so do that only when the user wants it. A no-go area on the imported line is detoured by itself: the app adds the two waypoints with "at" around it. If the user has reversed the imported route with the app's reverse button, the app also recomputes by itself the stretches of the kept line that would run against a one-way street, without adding waypoints, so imported_km can be smaller than the waypoints suggest. To shorten the ride, use a start or goal with a different "at". Tunnel, unpaved, busy-road and km_by_highway figures cover the whole route: for the stretches kept from the import, the app matches the imported line to the road map and reads the road attributes from it, so the tunnels list includes tunnels on kept stretches. imported_km is the distance kept from the import, and unknown_km is the part of it that could not be matched to a road (a road missing from the map, or a recording that strays from the road), which is left out of those figures. A tunnel, unpaved section or busy road on a kept stretch stays there until that part is recomputed, whatever the preferences say, because preferences only apply to computed stretches; to take one out, recompute just that part as described above. ascent_m is null when the file has no elevation. The user never sees "at" values, so describe places by name or label in your reply, and when unknown_km is more than a small share of the route, say that the tunnel, unpaved and busy-road figures leave that distance out.
 
@@ -889,9 +916,9 @@ const server = http.createServer(async (req, res) => {
     } else if (req.method === "GET" && req.url.split("?")[0] === "/flyover") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(await readFile(new URL("./flyover.html", import.meta.url)));
-    } else if (req.method === "GET" && req.url === "/fit.js") {
+    } else if (req.method === "GET" && (req.url === "/fit.js" || req.url === "/grade.js")) {
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
-      res.end(await readFile(new URL("./fit.js", import.meta.url)));
+      res.end(await readFile(new URL(`.${req.url}`, import.meta.url)));
     } else if (req.method === "GET" && req.url === "/flyover/sample.json") {
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
       res.end(await readFile(new URL("./flyover/sample.json", import.meta.url)));

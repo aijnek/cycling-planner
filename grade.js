@@ -1,0 +1,110 @@
+// 勾配の計算と上り区間の抽出。ブラウザ (標高プロファイル) とNode.js (AIに返すルートの集計) の両方で使う
+
+// 塗り分けの境目 (%)。3%未満 (下りを含む)、3〜6%、6〜9%、9%以上の4段階
+const GRADE_STEPS = [3, 6, 9];
+export const gradeClass = (g) => GRADE_STEPS.filter((s) => g >= s).length;
+
+const STEP_M = 10; // 標高を取り直す間隔
+const MAX_SAMPLES = 50_000; // 長いルートでは間隔を広げる
+// BRouterの標高は約90m間隔の標高データから取るため、山腹をつづら折りで上る道では数十mの上下が混じる。
+// 標高をSMOOTH_Mの移動平均でならし、WINDOW_Mの前後の標高差から勾配を求める
+const SMOOTH_M = 400, WINDOW_M = 200;
+// 上り区間の条件。勾配がCLIMB_PCT以上の所が続く区間を、間の短い平坦や下りをはさんでつなぎ、長さと平均勾配で絞る
+const CLIMB_PCT = 2;
+const JOIN_GAP_M = 500, JOIN_DROP_M = 20;
+const MIN_CLIMB_M = 1000, MIN_CLIMB_PCT = 3;
+
+const RAD = Math.PI / 180;
+const meters = (a, b) => Math.hypot((b[1] - a[1]) * Math.cos(b[0] * RAD), b[0] - a[0]) * RAD * 6371000;
+
+// coordsは [[lat, lon, ele]]。eleがnullの点は除いて渡す。返すのは
+// xs: 各点のスタートからの距離(m)、grid: 一定間隔に取り直した点 {x, ele, grade}、max: 最大の上り勾配(%)、
+// climbs: 上り区間 {from, to: スタートからの距離(m), gain: 標高差(m), avg, max: 平均・最大勾配(%)}
+export function analyze(coords) {
+  let total = 0;
+  const xs = coords.map((c, i) => (i ? (total += meters(coords[i - 1], c)) : 0));
+  if (coords.length < 2 || total <= 0) return { xs, grid: [], max: null, climbs: [] };
+
+  // 一定間隔の点の標高 (線形補間)
+  const step = Math.max(STEP_M, total / MAX_SAMPLES);
+  const n = Math.floor(total / step) + 1;
+  const eles = new Float64Array(n + 1);
+  let k = 0;
+  const eleAt = (x) => {
+    while (k < xs.length - 2 && xs[k + 1] < x) k++;
+    const span = xs[k + 1] - xs[k];
+    const t = span > 0 ? Math.min(Math.max((x - xs[k]) / span, 0), 1) : 0;
+    return coords[k][2] + (coords[k + 1][2] - coords[k][2]) * t;
+  };
+  const gx = (i) => Math.min(i * step, total);
+  for (let i = 0; i < n; i++) eles[i] = eleAt(gx(i));
+  const last = gx(n - 1) < total ? n : n - 1; // 終点を必ず含める
+  eles[last] = coords.at(-1)[2];
+
+  const sum = new Float64Array(last + 2);
+  for (let i = 0; i <= last; i++) sum[i + 1] = sum[i] + eles[i];
+  const r = Math.round(SMOOTH_M / 2 / step);
+  const smooth = (i) => {
+    const a = Math.max(0, i - r), b = Math.min(last, i + r);
+    return (sum[b + 1] - sum[a]) / (b - a + 1);
+  };
+  for (let i = 0; i <= last; i++) eles[i] = smooth(i); // sumは元の値から作ってあるので上書きしてよい
+
+  const h = Math.max(1, Math.round(WINDOW_M / 2 / step));
+  const grid = [];
+  for (let i = 0; i <= last; i++) {
+    const a = Math.max(0, i - h), b = Math.min(last, i + h);
+    const grade = ((eles[b] - eles[a]) / (gx(b) - gx(a))) * 100;
+    grid.push({ x: gx(i), ele: eles[i], grade: Number.isFinite(grade) ? grade : 0 });
+  }
+
+  // 上りの続く区間を集め、間が短く、下る高さも小さければつなぐ
+  const runs = [];
+  for (let i = 0; i < grid.length; i++) {
+    if (grid[i].grade < CLIMB_PCT) continue;
+    let j = i;
+    while (j + 1 < grid.length && grid[j + 1].grade >= CLIMB_PCT) j++;
+    const prev = runs.at(-1);
+    if (prev && grid[i].x - grid[prev.to].x <= JOIN_GAP_M) {
+      let low = Infinity;
+      for (let m = prev.to; m <= i; m++) low = Math.min(low, grid[m].ele);
+      if (grid[prev.to].ele - low <= JOIN_DROP_M) prev.to = j;
+      else runs.push({ from: i, to: j });
+    } else runs.push({ from: i, to: j });
+    i = j;
+  }
+
+  const climbs = [];
+  for (let { from, to } of runs) {
+    // 両端を区間内で最も低い所と最も高い所に合わせる
+    let lo = from, hi = to;
+    for (let m = from; m <= to; m++) {
+      if (grid[m].ele < grid[lo].ele) lo = m;
+      if (grid[m].ele > grid[hi].ele) hi = m;
+    }
+    if (hi <= lo) continue;
+    [from, to] = [lo, hi];
+    const length = grid[to].x - grid[from].x;
+    const gain = grid[to].ele - grid[from].ele;
+    const avg = (gain / length) * 100;
+    if (length < MIN_CLIMB_M || avg < MIN_CLIMB_PCT) continue;
+    let max = -Infinity;
+    for (let m = from; m <= to; m++) max = Math.max(max, grid[m].grade);
+    climbs.push({ from: grid[from].x, to: grid[to].x, gain, avg, max });
+  }
+
+  const max = grid.reduce((m, p) => Math.max(m, p.grade), -Infinity);
+  return { xs, grid, max: max > 0 ? max : 0, climbs };
+}
+
+// ルートをband(m)以上の同じ長さの区間に分け、区間ごとの平均勾配を返す [{from, to, grade}]。標高プロファイルの塗り分けとカーソル位置の勾配に使う
+export function bands(grid, band) {
+  if (grid.length < 2) return [];
+  const total = grid.at(-1).x, step = grid[1].x;
+  const n = Math.max(1, Math.floor(total / band));
+  const ele = (x) => grid[Math.min(grid.length - 1, Math.round(x / step))].ele;
+  return Array.from({ length: n }, (_, k) => {
+    const from = (total * k) / n, to = (total * (k + 1)) / n;
+    return { from, to, grade: ((ele(to) - ele(from)) / (to - from)) * 100 };
+  });
+}
