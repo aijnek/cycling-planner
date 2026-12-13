@@ -23,6 +23,20 @@ export function roadLegendRows(road) {
   });
 }
 
+// ルート沿いの補給・休憩地点 (server.jsのpoisAlongの結果) の種類 -> [名前, 地図の印の文字, 色]
+export const POI_KINDS = {
+  convenience_store: ["コンビニ", "コ", "#e8590c"],
+  roadside_station: ["道の駅", "道", "#2b8a3e"],
+  drinking_water: ["水場", "水", "#1c7ed6"],
+  toilet: ["トイレ", "WC", "#9c36b5"],
+  station: ["駅", "駅", "#495057"],
+};
+// 地図の印。見た目はページのCSSの .poi で決める
+export const poiHtml = (kind) => {
+  const [, glyph, color] = POI_KINDS[kind];
+  return `<div class="poi${glyph.length > 1 ? " small" : ""}" style="background: ${color}">${glyph}</div>`;
+};
+
 // 勾配の4段階 (grade.jsのgradeClass) の色と凡例
 const GRADE_COLORS = ["#d4d2f4", "#f6c445", "#ee8434", "#d43a3a"];
 const GRADE_LABELS = ["3%未満", "3〜6%", "6〜9%", "9%以上"];
@@ -38,13 +52,16 @@ export function profileOf(coords) {
 }
 
 // viewBox 0 0 600 100 のSVGの中の #profile-path (標高の線)、#profile-area (線より下を切り抜くclipPathの形)、
-// #profile-grades (勾配の帯を入れる) を描く。profがnullなら消す。返すのは {lo, hi: 最低・最高標高, X: 距離(m)からx座標への変換}
-export function drawProfile(prof) {
+// #profile-grades (勾配の帯を入れる)、#profile-pois (補給・休憩地点poisの目盛りを入れる) を描く。profがnullなら消す。
+// 返すのは {lo, hi: 最低・最高標高, X: 距離(m)からx座標への変換}
+export function drawProfile(prof, pois) {
   const $ = (id) => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
   if (!prof) {
     $("profile-path").setAttribute("d", "");
     $("profile-area").setAttribute("d", "");
     $("profile-grades").replaceChildren();
+    $("profile-pois").replaceChildren();
     return null;
   }
   const { pts, xs } = prof;
@@ -65,9 +82,17 @@ export function drawProfile(prof) {
     else rects.push({ cls, from: b.from, to: b.to });
   }
   $("profile-grades").replaceChildren(...rects.map(({ cls, from, to }) => {
-    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const r = document.createElementNS(NS, "rect");
     for (const [k, v] of [["x", X(from)], ["width", X(to) - X(from)], ["y", 0], ["height", 100], ["fill", GRADE_COLORS[cls]]]) r.setAttribute(k, v);
     return r;
   }));
+
+  // ルート沿いの補給・休憩地点を下端の目盛りで示す。p.dはルートがその地点の近くを通る位置 (スタートからの距離, m) で、2回通れば2つある
+  $("profile-pois").replaceChildren(...(pois ?? []).filter((p) => POI_KINDS[p.kind]).flatMap((p) => p.d.map((at) => {
+    const l = document.createElementNS(NS, "line");
+    const x = Math.min(X(at), 600).toFixed(1);
+    for (const [k, v] of [["stroke", POI_KINDS[p.kind][2]], ["x1", x], ["x2", x], ["y1", 86], ["y2", 100], ["vector-effect", "non-scaling-stroke"]]) l.setAttribute(k, v);
+    return l;
+  })));
   return { lo, hi, X };
 }
