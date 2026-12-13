@@ -35,7 +35,7 @@
 | API | Lambda Web Functions（Node.js） | `server.js` の `http.createServer` をほぼそのまま動かせる。CloudFrontの `/api/*` をここへ転送する |
 | 経路計算 | Lambda（コンテナイメージ）+ Lambda Web Adapter | BRouterの `RouteServer` をそのまま起動する。rd5をイメージに含める。常時起動のサーバーに置く案もある（下記の案2） |
 | Claude | 3章で選ぶ | |
-| ログイン | Cognito | AIへの依頼にだけ必須にする。ルートを引く、書き出す、3Dで見るといった操作はログインなしで使える（4章7項、11章） |
+| ログイン | Cognito | AIへの依頼と課金の操作にだけ必須にする。ルートを引く、書き出す、3Dで見るといった操作はログインなしで使える（4章7項、11章） |
 | ルートの保存 | なし | ブラウザ内に置く。サーバー側には持たない |
 | 地図タイル・地名検索 | Amazon Location Service | 4章 |
 | Claudeの認証 | Workload Identity Federation（WIF） | APIの実行ロールで認証し、APIキーを持たない（3章） |
@@ -168,7 +168,7 @@ APIキーは第2候補とする。WIFの設定がうまくいかない場合や�
 
 1. OpenStreetMapのタイルサーバーとNominatimの公開サーバーは、利用規約上、サービスの本番利用には使えない。Amazon Location Serviceの地図と場所検索、または有償のタイル提供サービスに置き換える。
 2. CloudFrontは、オリジンからの応答が既定で30秒途切れると接続を切る。AIへの依頼は計算中に30秒以上無音になることがあるので、定期的に空行を送る処理を `/api/chat` に足すか、オリジンの応答タイムアウトを延ばす。
-3. ログインと、利用者ごとのAI依頼の回数制限を入れる。現在は誰でも `/api/chat` を呼べる。ログインを求めるのは `/api/chat` だけにし、経路計算（`/api/route`）、案内の作成（`/api/cues`）、地名検索（`/api/geocode`、`/api/reverse-geocode`）はログインなしで呼べるようにする。
+3. ログインと、利用者ごとのAI依頼の回数制限を入れる。現在は誰でも `/api/chat` を呼べる。ログインを求めるのは `/api/chat` と、課金を入れた場合の課金の操作（11章）だけにし、経路計算（`/api/route`）、案内の作成（`/api/cues`）、地名検索（`/api/geocode`、`/api/reverse-geocode`）はログインなしで呼べるようにする。
 4. サーバーの待ち受けアドレスを、Lambda Web Functionsでは `AWS_LAMBDA_HTTP_ENDPOINT` の値に、コンテナでは外から受けられる設定に変える。BRouterの接続先（現在は `localhost:17777` で固定）も環境変数で渡せるようにする。
 5. `index.html` が読み込むLeafletをunpkg.comから取得している。自前で配信するか、SRI（改ざん検知）を付ける。
    また、画面はNodeが配信しているので、S3に置く形に変える。`/flyover?wp=...` のように拡張子のないURLは、CloudFront Functionsで `flyover.html` に置き換えるか、S3のオブジェクトにContent-Typeを設定する。
@@ -319,7 +319,7 @@ Claude APIの利用料を左右するのは次の点。
 - Webhookはログインなしで外から呼ばれるので、Cognitoの認証では守れない。偽のイベントで契約状態を書き換えられないよう、次を守る。
   - `Stripe-Signature` ヘッダーをWebhookの署名シークレットで検証する。署名シークレットはParameter StoreかSecrets Managerに置く（7章）
   - 検証には加工前の本文が要るので、本文をJSONとして読み込む前に検証する
-  - ログイン確認は `/api/chat` にだけ入れ、Webhookの経路には入れない
+  - ログイン確認はAIへの依頼（`/api/chat`）と課金の操作（Checkoutのセッションを作るAPI、Customer Portalを開くAPI）に入れ、Webhookの経路には入れない。Portalをログインなしで開けると、他人の契約の解約やカード変更の画面を開けてしまう
 - CloudFrontのOAC経由のPOSTで本文のハッシュが必要な場合（2.1で構築時に確認するとした点）、ブラウザからの要求は画面側で付けられるが、Stripeからの要求には付けられずWebhookが届かない。その場合はWebhookだけを別の口（`ApplicationManaged` の別の関数など）で受ける。
 
 ### DB
