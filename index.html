@@ -79,6 +79,11 @@
   #profile { display: block; width: 100%; height: var(--prof, 70px); min-height: 70px; max-height: 40vh; background: var(--bg); border-radius: 6px; cursor: crosshair; }
   #profile-tip { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 4px; background: #f6f7f9d9; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
   #profile-tip:empty { display: none; }
+  /* ルート沿いの補給・休憩地点。地図の印と標高プロファイルの目盛りに同じ色を使う */
+  .poi { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 12px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.45); }
+  #map.far .poi { transform: scale(.6); font-size: 0; } /* 広い範囲を見ている間は文字のない丸にする */
+  .k-convenience_store { background: #e8590c; stroke: #e8590c; } .k-roadside_station { background: #2b8a3e; stroke: #2b8a3e; }
+  .k-drinking_water { background: #1c7ed6; stroke: #1c7ed6; } .k-toilet { background: #9c36b5; stroke: #9c36b5; font-size: 10px; } .k-station { background: #495057; stroke: #495057; }
   /* 計算中やエラーの表示は地図の上端中央に重ねる。地図の操作ボタン (z-index 1000) より手前に置く */
   #status { grid-area: 1 / 2; place-self: start center; z-index: 1001; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 260px); margin: 10px 0 0; padding: 3px 10px; border-radius: 12px; background: #fffffff0; box-shadow: 0 1px 4px rgba(0,0,0,.3); color: var(--muted); font-size: 12.5px; pointer-events: none; }
   #status:empty { display: none; }
@@ -240,7 +245,7 @@
   <p class="hint" id="unknownnote" hidden></p>
   <div id="profrow">
     <div id="profwrap">
-      <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><clipPath id="profile-clip"><path id="profile-area"/></clipPath><g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g><g id="profile-sel" fill="#1d24331f"></g><path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
+      <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><clipPath id="profile-clip"><path id="profile-area"/></clipPath><g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g><g id="profile-sel" fill="#1d24331f"></g><path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><g id="profile-pois" stroke-width="2"></g><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
       <span id="profile-tip"></span>
     </div>
     <div id="climbs" hidden>
@@ -288,6 +293,14 @@ const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z
   attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>',
 });
 L.control.layers({ "地図": street, "航空写真": photo }, null, { collapsed: false }).addTo(map);
+// ルート沿いの補給・休憩地点。種類 (server.jsと同じ値) -> [名前, 地図の印の文字]
+const POI_KINDS = {
+  convenience_store: ["コンビニ", "コ"], roadside_station: ["道の駅", "道"], drinking_water: ["水場", "水"], toilet: ["トイレ", "WC"], station: ["駅", "駅"],
+};
+const pois = L.layerGroup().addTo(map);
+const togglePoiSize = () => map.getContainer().classList.toggle("far", map.getZoom() < 13);
+map.on("zoomend", togglePoiSize);
+togglePoiSize();
 // ルートの線は道路の種類で塗り分け、地図の右下に凡例を出す。凡例にはルートにある種類だけを出す
 const roadLegend = L.control({ position: "bottomright" });
 roadLegend.onAdd = () => L.DomUtil.create("div", "roadlegend");
@@ -503,6 +516,7 @@ function draw() {
     L.marker([p.lat, p.lon], { icon: icon(p.label, "pin"), title: p.name ?? "" }).addTo(markers)
       .bindPopup(() => menu([["マークを外す", () => { checkpoint(); pins.splice(i, 1); draw(); }]]));
   });
+  drawPois();
   drawSide();
 }
 
@@ -516,6 +530,30 @@ function layoutEnds() {
   g.setIcon(icon("G", "goal", near ? [0, 13] : undefined));
 }
 map.on("zoomend", layoutEnds);
+
+// ---- ルート沿いの補給・休憩地点 ----
+
+let poiRoute = null; // 地図の印を作ったルート
+
+// ルートから300m以内の地点 (route.pois、サーバーが求める) を地図に置く。クリックすると地点の使い道を選べる
+function drawPois() {
+  if (poiRoute === route) return;
+  poiRoute = route;
+  pois.clearLayers();
+  for (const p of route?.pois ?? []) {
+    if (!POI_KINDS[p.kind]) continue;
+    const [label, glyph] = POI_KINDS[p.kind];
+    const tip = document.createElement("div");
+    const where = `${p.d.map((d) => `${(d / 1000).toFixed(1)} km`).join("、")}地点、ルートから${p.off} m`;
+    tip.append(p.name ?? label, document.createElement("br"), p.name ? `${label} ${where}` : where);
+    L.marker([p.lat, p.lon], {
+      icon: L.divIcon({ className: "", html: `<div class="poi k-${p.kind}">${glyph}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }),
+      zIndexOffset: -1000, // 地点のマーカーを隠さない
+    }).bindTooltip(tip, { direction: "top", offset: [0, -11] })
+      .on("click", () => openMenu(L.latLng(p.lat, p.lon), p.name))
+      .addTo(pois);
+  }
+}
 
 // ---- 進行方向の矢印 ----
 
@@ -756,6 +794,7 @@ function drawProfile() {
     $("profile-path").setAttribute("d", "");
     $("profile-area").setAttribute("d", "");
     $("profile-grades").replaceChildren();
+    $("profile-pois").replaceChildren();
     $("profile-sel").replaceChildren();
     $("s-ele").textContent = "-";
     return;
@@ -785,6 +824,14 @@ function drawProfile() {
     for (const [k, v] of [["x", X(from)], ["width", X(to) - X(from)], ["y", 0], ["height", 100]]) r.setAttribute(k, v);
     return r;
   }));
+
+  // ルート沿いの補給・休憩地点を下端の目盛りで示す
+  $("profile-pois").replaceChildren(...(route.pois ?? []).filter((p) => POI_KINDS[p.kind]).flatMap((p) => p.d.map((at) => {
+    const l = document.createElementNS(NS, "line");
+    const x = Math.min(X(at), 600).toFixed(1);
+    for (const [k, v] of [["class", `k-${p.kind}`], ["x1", x], ["x2", x], ["y1", 86], ["y2", 100], ["vector-effect", "non-scaling-stroke"]]) l.setAttribute(k, v);
+    return l;
+  })));
 
   // 選んだ上り区間か種類の区間。種類の区間は点の番号で表すので、ルートの線に沿った距離の割合でプロファイルの位置にする
   let sel = climbs[selClimb] ? [climbs[selClimb]] : [];
