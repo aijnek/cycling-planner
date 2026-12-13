@@ -34,7 +34,7 @@
   .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; } .pt.nogo { position: relative; background: #fff; color: #cf222e; border-color: #cf222e; font-size: 15px; }
   .leaflet-marker-icon .pt.nogo { transform: scale(.75); } /* 重なった経由地のマーカーを隠さない大きさにする */
-  .pt.nogo b { position: absolute; left: 70%; bottom: 70%; padding: 0 6px; border-radius: 10px; background: #cf222e; color: #fff; font-size: 16px; line-height: 20px; box-shadow: 0 0 0 2px #fff; } /* 一覧の「通行禁止N」と同じ番号 */
+  .pt.nogo b { position: absolute; left: 70%; bottom: 70%; padding: 0 6px; border-radius: 10px; background: #cf222e; color: #fff; font-size: 16px; line-height: 20px; box-shadow: 0 0 0 2px #fff; } /* 一覧の「通らない場所N」と同じ番号 */
   button, select, textarea { font: inherit; color: inherit; }
   button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
   button:hover:not(:disabled, .pt) { background: var(--bg); }
@@ -350,11 +350,11 @@ let start = null, goal = null, vias = [];
 let pins = [];        // AIへの依頼で「ここ」と指すためのマーク {label, lat, lon, name?}
 const JOINT_NAME = "元のルートとの接続点"; // server.jsと同じ値
 let track = null;     // 取り込んだGPXの軌跡 [[lat, lon, ele]]。地点のatはこの配列の番号で、atのある地点が続く区間は軌跡をそのまま使う。
-                      // 通行禁止に掛かって計算し直した区間は、その始まりの地点にサーバーがoutを付ける
+                      // 通らない場所に掛かって計算し直した区間は、その始まりの地点にサーバーがoutを付ける
 let trackReversed = false; // 軌跡が取り込んだ向きと逆か。逆の間、サーバーは一方通行を逆走する所だけ軌跡を使わずに計算する
-let nogos = [];       // 通行禁止エリアの中心 {lat, lon}。半径はNOGO_RADIUS_M
+let nogos = [];       // 通らない場所の中心 {lat, lon}。半径はNOGO_RADIUS_M
 const NOGO_RADIUS_M = 50, NOGO_MAX = 20; // server.jsと同じ値
-const NOGO_NOTE = "通行禁止を避ける経路が見つからないため、通行禁止を無視して計算しました。";
+const NOGO_NOTE = "通らない場所を避ける経路が見つからないため、通らない場所を考慮せずに計算しました。";
 let route = null;     // {coords: [[lat, lon, ele]], stats, wpIndex?, waypoints?}
 let routeName = "";   // ルート名。取り込んだGPXの名前か、前に書き出したときの名前。空なら日付と距離から付ける
 const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
@@ -490,8 +490,8 @@ function draw() {
   nogos.forEach((p, i) => {
     L.circle([p.lat, p.lon], { radius: NOGO_RADIUS_M, color: "#cf222e", weight: 1, interactive: false }).addTo(markers);
     // 近くの経由地のマーカーに隠れないよう、常に手前に出す
-    L.marker([p.lat, p.lon], { icon: icon(`×<b>${i + 1}</b>`, "nogo"), title: `通行禁止${i + 1}`, zIndexOffset: 1000 }).addTo(markers)
-      .bindPopup(() => menu([["通行禁止を外す", () => removeNogo(i)]]));
+    L.marker([p.lat, p.lon], { icon: icon(`×<b>${i + 1}</b>`, "nogo"), title: `通らない場所${i + 1}`, zIndexOffset: 1000 }).addTo(markers)
+      .bindPopup(() => menu([["通らない場所を外す", () => removeNogo(i)]]));
   });
   pins.forEach((p, i) => {
     L.marker([p.lat, p.lon], { icon: icon(p.label, "pin"), title: p.name ?? "" }).addTo(markers)
@@ -596,7 +596,7 @@ function drawSide() {
   drawWps();
   $("nogos").replaceChildren(...nogos.map((_, i) => {
     const li = document.createElement("li");
-    li.innerHTML = `<span class="pt nogo">×</span><span class="name">通行禁止${i + 1}</span><button class="x" aria-label="通行禁止${i + 1}を外す">×</button>`;
+    li.innerHTML = `<span class="pt nogo">×</span><span class="name">通らない場所${i + 1}</span><button class="x" aria-label="通らない場所${i + 1}を外す">×</button>`;
     li.querySelector("button").onclick = () => removeNogo(i);
     return li;
   }));
@@ -836,7 +836,7 @@ async function reroute(note = "") {
     if (!r.ok) throw new Error(j.error);
     route = j;
     if (j.waypoints) setPoints(j.waypoints); // 取り込んだルートとの接続点はサーバーが調整する
-    nogos = j.nogos; // 地点に近すぎる通行禁止はサーバーが外す
+    nogos = j.nogos; // 地点に近すぎる通らない場所はサーバーが外す
     setStatus(j.stats.no_go_areas_ignored ? NOGO_NOTE : note);
   } catch (e) {
     if (seq !== routeSeq) return;
@@ -925,7 +925,7 @@ function closestOnRoute(p) {
 }
 
 // 経由地pを、いまのルート上でnearに最も近い位置の順番に入れる。ルートが未計算なら末尾に足す
-// avoidを渡すと、その場所を通行禁止にする
+// avoidを渡すと、その場所を通らない場所にする
 // defer: 同じ道を往復するルートでは挿入位置がずれることがある。それが問題になったら区間ごとに経路を取得して判定する
 function addVia(p, near = p, avoid) {
   checkpoint();
@@ -955,7 +955,7 @@ function startRouteDrag(e) {
   grip.remove();
   const grab = { lat: e.latlng.lat, lon: e.latlng.lng };
   const from = closestOnRoute(grab);
-  // 引っ張っている間、離したときに置かれるものを見せる。カーソルの位置に経由地、つかんだ場所に通行禁止
+  // 引っ張っている間、離したときに置かれるものを見せる。カーソルの位置に経由地、つかんだ場所に通らない場所
   const ghost = L.marker(e.latlng, { icon: icon("", "via"), interactive: false });
   const band = L.polyline([], { color: "#4c3fe0", weight: 2, dashArray: "4 6", interactive: false });
   const preview = L.layerGroup([band, ghost]);
@@ -980,7 +980,7 @@ function startRouteDrag(e) {
     if (!moved(last)) return; // 動かしていなければ何もしない
     routeDragged = true;
     setTimeout(() => (routeDragged = false));
-    // 順番はつかんだ場所で決め、座標は離した場所にする。つかんだ場所は通行禁止にして、元の道に戻る経路を防ぐ
+    // 順番はつかんだ場所で決め、座標は離した場所にする。つかんだ場所は通らない場所にして、元の道に戻る経路を防ぐ
     addVia({ lat: last.latlng.lat, lon: last.latlng.lng }, grab, from);
   }, { once: true });
 }
@@ -1004,10 +1004,10 @@ function pointActions(latlng, name) {
     ["goal", "G", goal ? "ゴールをここに変更" : "ゴールにする", () => setEnd("goal", p)],
   ];
   if (nogos.length < NOGO_MAX) {
-    actions.push(["nogo", "×", "通行禁止にする", () => {
-      // サーバーは地点から半径の2倍以内の通行禁止を外すので、置く前に知らせる
+    actions.push(["nogo", "×", "通らない場所にする", () => {
+      // サーバーは地点から半径の2倍以内の通らない場所を外すので、置く前に知らせる
       if (entries().some((e) => map.distance(latlng, [e.p.lat, e.p.lon]) < NOGO_RADIUS_M * 2)) {
-        return setStatus(`スタート・経由地・ゴールから${NOGO_RADIUS_M * 2}m以内は通行禁止にできません。`, true);
+        return setStatus(`スタート・経由地・ゴールから${NOGO_RADIUS_M * 2}m以内は通らない場所にできません。`, true);
       }
       if (nogos.length >= NOGO_MAX) return; // ボタンを表示したあとで上限に達した場合
       checkpoint();

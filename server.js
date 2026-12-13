@@ -69,7 +69,7 @@ const PAVED = new Set(["asphalt", "paved", "concrete", "paving_stones", "sett", 
 const isUnpaved = (t) =>
   t.surface ? !PAVED.has(t.surface) : t.highway === "path" || (t.highway === "track" && t.tracktype !== "grade1");
 
-// 通行禁止エリアは半径50mの円。小さいと並走する道で元の道筋に戻り、大きいと近くの交差点まで塞ぐ
+// 通らない場所は半径50mの円。小さいと並走する道で元の道筋に戻り、大きいと近くの交差点まで塞ぐ
 const NOGO_RADIUS_M = 50;
 
 // BRouterに経路を問い合わせる。経路がなければErrorを返し、接続できなければ投げる
@@ -171,8 +171,8 @@ function roadStats(rows) {
 }
 
 async function computeRoute(waypoints, prefs, nogos = []) {
-  // 地点から100m以内の通行禁止は使わない。BRouterは円内に寄せられた経由地を無視し、座標だけが円内の経由地では
-  // 前後の区間の通行禁止を外すので、エラーにならないままどちらかが効かなくなる。100mは道路に寄せられる分を見込んだ値
+  // 地点から100m以内の通らない場所は使わない。BRouterは円内に寄せられた経由地を無視し、座標だけが円内の経由地では
+  // 前後の区間の通らない場所を外すので、エラーにならないままどちらかが効かなくなる。100mは道路に寄せられる分を見込んだ値
   const rad = Math.PI / 180;
   const meters = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos(a.lat * rad), a.lat - b.lat) * rad * 6371000;
   nogos = nogos.filter((n) => !waypoints.some((w) => meters(n, w) < NOGO_RADIUS_M * 2));
@@ -182,7 +182,7 @@ async function computeRoute(waypoints, prefs, nogos = []) {
     waypoints,
     params + (nogos.length ? `&nogos=${nogos.map((n) => `${n.lon},${n.lat},${NOGO_RADIUS_M}`).join("|")}` : ""),
   );
-  // 通行禁止エリアのせいで経路がない場合 (終点がエリア内にある、唯一の道を塞いでいる) は、エリアなしで計算して知らせる
+  // 通らない場所のせいで経路がない場合 (終点がエリア内にある、唯一の道を塞いでいる) は、エリアなしで計算して知らせる
   const nogosIgnored = route instanceof Error && nogos.length > 0;
   if (nogosIgnored) route = await askBrouter(waypoints, params);
   if (route instanceof Error) throw route;
@@ -248,7 +248,7 @@ function retraced(coords) {
   };
 }
 
-// 地点を置くと通行禁止が外されてしまう近さか (computeRouteを参照)
+// 地点を置くと通らない場所が外されてしまう近さか (computeRouteを参照)
 const nearNogo = (p, nogos) => nogos.some((n) => meters(p, [n.lat, n.lon]) < NOGO_RADIUS_M * 2);
 
 // 計算した区間lineが接続点wの外側の軌跡まで通っていると、軌跡のままの区間と同じ道を往復する。
@@ -411,14 +411,14 @@ function cutOut(w, next, hits, track, nogos, joint, mark) {
   return added;
 }
 
-// 軌跡のままの区間が通行禁止に掛かる場合、その前後300mの軌跡上に接続点を足し、間を計算する区間にする (始まりの地点にoutを付ける)。
-// 通行禁止が外れればoutも外れ、元の軌跡に戻る
+// 軌跡のままの区間が通らない場所に掛かる場合、その前後300mの軌跡上に接続点を足し、間を計算する区間にする (始まりの地点にoutを付ける)。
+// 通らない場所が外れればoutも外れ、元の軌跡に戻る
 function detourNogos(waypoints, nogos, track) {
   const out = [waypoints[0]];
   for (let i = 1; i < waypoints.length; i++) {
     const w = waypoints[i - 1];
     const next = waypoints[i];
-    const hits = []; // 通行禁止に掛かる線分の番号
+    const hits = []; // 通らない場所に掛かる線分の番号
     if (w.at < next.at) {
       for (let k = w.at; k < next.at; k++) {
         if (nogos.some((n) => isNear([n.lat, n.lon], [track[k], track[k + 1]], NOGO_RADIUS_M))) hits.push(k);
@@ -433,7 +433,7 @@ function detourNogos(waypoints, nogos, track) {
     }
     out.push(next);
   }
-  if (out.length > 40) throw new BadRequest("地点が多すぎます。通行禁止か経由地を減らしてください");
+  if (out.length > 40) throw new BadRequest("地点が多すぎます。通らない場所か経由地を減らしてください");
   return out;
 }
 
@@ -679,7 +679,7 @@ Each user message ends with a <map_state> block: the route points, the routing p
 
 The app's standing defaults are traffic "very_low" and avoid_tunnels true, and the user has no control for either on screen. Keep them unless the user asks otherwise in the chat (for example, that busier roads or tunnels are fine), and when they do, change only what they asked for.
 
-How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used. The router favours paved roads and has no setting to prefer unpaved ones, so to include a forest or farm track, put via points on it. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by double-clicking the map or by dragging the route line away from a spot, and sees each as a cross on the map, which the app calls 通行禁止. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user.
+How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used. The router favours paved roads and has no setting to prefer unpaved ones, so to include a forest or farm track, put via points on it. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by double-clicking the map or by dragging the route line away from a spot, and sees each as a numbered cross on the map. The app calls them 通らない場所 and lists them as 通らない場所1, 通らない場所2, ... in the order of no_go_areas, so use these names in your reply. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user.
 
 plan_route also returns retraced_km, the distance ridden on road the route has already ridden in either direction, and retraced_sections, which gives where each such stretch starts (from) and ends (to) and its length. A via point that is off the natural line makes the route ride out to it and back along the same road, and then a section starts at that via point. Riders usually prefer a loop or a through route to an out-and-back, so treat retraced distance as a cost to keep down, not as something forbidden. Choose via points the route can pass through, and when a result has a retraced section longer than about 1 km, try to remove it: move that via point onto a road that carries on (over the pass and down the far side, or back along a different valley), or swap it for another climb or detour that fits into a loop. Do this even when distance and ascent already meet the request, within two or three extra plan_route calls; a result inside the 20% range with no long retraced section is better than one closer to the target that has one. Keep a retraced section when the user asked for an out-and-back or for a place with only one road in (a dead-end summit, a lookout), when the start and goal share the road next to them, or when every alternative misses the request by more, and then say in one sentence of the reply where the out-and-back is and how long.
 
