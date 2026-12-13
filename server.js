@@ -14,6 +14,7 @@ const MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 const features = await readFile(new URL("./features.json", import.meta.url), "utf8").then(JSON.parse, () => null);
 
 class BadRequest extends Error {}
+class NoRoute extends Error {} // 地点の間をつなぐ経路がない
 
 // ---- 入力検証 (ブラウザとClaudeのツール入力の両方がここを通る) ----
 
@@ -73,7 +74,7 @@ const isUnpaved = (t) =>
 // 通らない場所は半径50mの円。小さいと並走する道で元の道筋に戻り、大きいと近くの交差点まで塞ぐ
 const NOGO_RADIUS_M = 50;
 
-// BRouterに経路を問い合わせる。経路がなければErrorを返し、接続できなければ投げる
+// BRouterに経路を問い合わせる。経路がなければNoRouteを返し、接続できなければ投げる
 async function askBrouter(points, query) {
   const lonlats = points.map((w) => `${w.lon},${w.lat}`).join("|");
   const r = await fetch(`${BROUTER}?lonlats=${lonlats}&${query}&alternativeidx=0&format=geojson`, {
@@ -87,7 +88,7 @@ async function askBrouter(points, query) {
     throw e;
   });
   const text = await r.text();
-  if (!r.ok || !text.startsWith("{")) return new Error(`経路を計算できませんでした: ${text.slice(0, 200)}`);
+  if (!r.ok || !text.startsWith("{")) return new NoRoute(`経路を計算できませんでした: ${text.slice(0, 200)}`);
   const feature = JSON.parse(text).features[0];
   // messagesは「同じタグが続く区間」ごとの行
   const [head, ...rows] = feature.properties.messages;
@@ -229,30 +230,39 @@ function isNear(p, line, m) {
   });
 }
 
-// 同じ道を2度通る区間 (経由地までの往復など) を探す。200m未満は、道から外れた地点への出入りなので数えない
+// 線分の向きによらないキー。同じ道を通ったかどうかを、座標が一致する線分で見分ける
+const segKey = (a, b) => [`${a[0]},${a[1]}`, `${b[0]},${b[1]}`].sort().join("|");
+
+// 同じ道を2度通る区間 (経由地までの往復など) を探す。返すのは {from, to: coordsの番号, m: 長さ} の列
 // defer: 座標が一致する線分だけを数えるので、上下線が別の道になっている所や、取り込んだ軌跡と計算した区間の重なりは数えない。
 // それが原因でAIが往復を残すようなら、距離で判定する方法に替える
-function retraced(coords) {
+function retracedRuns(coords) {
   const seen = new Set();
-  const sections = [];
+  const runs = [];
   let run = null;
   for (let i = 1; i < coords.length; i++) {
     const [a, b] = [coords[i - 1], coords[i]];
-    const key = [`${a[0]},${a[1]}`, `${b[0]},${b[1]}`].sort().join("|");
     if (a[0] === b[0] && a[1] === b[1]) continue;
+    const key = segKey(a, b);
     if (!seen.has(key)) {
       seen.add(key);
       run = null;
       continue;
     }
-    if (!run) sections.push((run = { from: { lat: a[0], lon: a[1] }, m: 0 }));
-    run.to = { lat: b[0], lon: b[1] };
+    if (!run) runs.push((run = { from: i - 1, m: 0 }));
+    run.to = i;
     run.m += meters(a, b);
   }
-  const long = sections.filter((s) => s.m >= 200);
+  return runs;
+}
+
+// 往復の距離と区間。200m未満は、道から外れた地点への出入りなので数えない
+function retraced(coords) {
+  const long = retracedRuns(coords).filter((s) => s.m >= 200);
+  const at = (i) => ({ lat: coords[i][0], lon: coords[i][1] });
   return {
     retraced_km: toKm(long.reduce((sum, s) => sum + s.m, 0)),
-    retraced_sections: long.map(({ from, to, m }) => ({ from, to, km: toKm(m) })),
+    retraced_sections: long.map(({ from, to, m }) => ({ from: at(from), to: at(to), km: toKm(m) })),
   };
 }
 
@@ -492,7 +502,11 @@ function detourWrongWay(waypoints, nogos, track, roads) {
 // 地点のatは取り込んだ軌跡の何番目の点かを表す。atが増えていく2地点の間は軌跡をそのまま使い、残りだけを計算する
 // reversedは、軌跡が取り込んだ向きと逆になっているか。逆なら、一方通行を逆走する所は軌跡を使わずに計算する
 async function planRoute(waypoints, prefs, nogos, track, reversed) {
-  const route = await (track ? planOnTrack(waypoints, prefs, nogos, track, reversed) : computeRoute(waypoints, prefs, nogos));
+  return finishRoute(await (track ? planOnTrack(waypoints, prefs, nogos, track, reversed) : computeRoute(waypoints, prefs, nogos)));
+}
+
+// 計算したルートに、画面とAIに返す情報 (地理院の標高、往復、上り区間、ルート沿いの地点) を足す
+async function finishRoute(route) {
   // 標高を地理院の値に置き換え、獲得標高も求め直す。取得できなければBRouter (または取り込んだGPX) の標高のままにする
   const gsi = await Promise.race([
     gsiElevation(route.coords, route.structures),
@@ -697,6 +711,187 @@ function poisAlong(coords) {
       supply_gaps: gaps,
     },
   };
+}
+
+// ---- 周回ルートの候補 ----
+
+// スタートを通る円の上に経由地を3つ置いて経路を計算する。円のある方角を変えて何本か計算し、見込みのあるものを選んで、
+// 距離が目安に合うように円の大きさを直す。経由地は最寄りの道路に寄せられるので、行き止まりの道に乗ると、そこまで行って
+// 同じ道を戻るルートになる。そうした経由地は、戻ってきた道から先へ進む道が分かれる所へ移す
+const LOOP_COUNT = 3;
+const LOOP_BEARINGS = { n: 0, ne: 45, e: 90, se: 135, s: 180, sw: 225, w: 270, nw: 315 }; // 向きの指定 -> 方角 (度、北が0で時計回り)
+// 試す形 [方角, 長さの比率, 幅の比率]。おまかせでは方角を変え、向きを指定したときは、方角を30度ずらしたものと細長いもの、幅の広いものを試す
+const LOOP_ANY = [0, 60, 120, 180, 240, 300].map((b) => [b, 1, 1]);
+const LOOP_SHAPES = [[0, 1, 1], [0, 1.35, 0.6], [0, 0.7, 1.35], [-30, 1, 1], [30, 1, 1]];
+const LOOP_KM_PER_RADIUS = 10; // 円の半径に対するルートの距離の見込み。道は曲がるので、円に内接する四角形の周 (5.7倍) より長い
+
+// pから方角bearingへm(メートル) 進んだ点
+function offset(p, bearing, m) {
+  const d = m / (RAD * 6371000);
+  return {
+    lat: +(p.lat + d * Math.cos(bearing * RAD)).toFixed(6),
+    lon: +(p.lon + (d * Math.sin(bearing * RAD)) / Math.cos(p.lat * RAD)).toFixed(6),
+  };
+}
+
+// スタートを通る半径r(メートル) の円の上に、経由地を時計回りに3つ置く。円の中心はスタートから見て方角bearingにある。
+// longとwideは、円を方角bearingの向きとその横の向きに伸び縮みさせる比率
+function loopVias(start, bearing, r, long, wide) {
+  const center = offset(start, bearing, r * long);
+  return [offset(center, bearing - 90, r * wide), offset(center, bearing, r * long), offset(center, bearing + 90, r * wide)];
+}
+
+// 経由地が道筋から外れていると、ルートは道筋の分かれ目から経由地まで行き、同じ道を分かれ目まで戻る。そうした寄り道を探し、
+// 経由地を分かれ目へ移す。分かれ目は、経由地の手前で通った点をもう一度通る所のうち、最も先にあるもの。行きと帰りの距離が
+// ほぼ同じで、帰りの半分以上が行きと同じ道であることを条件にする。帰りは、一方通行などで行きと別の道を通る所があってよい。
+// 経由地の先を大きく回ってから戻る場合は、帰りが行きと同じ道にならないので残る。
+// 移した結果、スタートやほかの経由地から300m以内になる経由地は外す。寄り道のない経由地は、ルートが通る点 (道路に寄せた位置) へ移す。
+// 返すのは {vias: 移した後の経由地, saved: 省ける距離(m), back: そのうち往復として数えられている距離(m)}
+function pullVias(start, vias, coords) {
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + meters(coords[i - 1], coords[i]));
+  let at = 0, saved = 0, back = 0;
+  const moved = vias.map((v) => {
+    // ルートが経由地を通る点。前の地点より先で最も近い点
+    const prev = at;
+    let best = Infinity;
+    for (let i = prev; i < coords.length; i++) {
+      const d = meters([v.lat, v.lon], coords[i]);
+      if (d < best) [best, at] = [d, i];
+    }
+    const passed = new Map(), ridden = new Set(); // 前の地点からこの経由地までに通った点と線分
+    for (let i = prev; i <= at; i++) {
+      passed.set(`${coords[i][0]},${coords[i][1]}`, i);
+      if (i > prev) ridden.add(segKey(coords[i - 1], coords[i]));
+    }
+    let fork = null, same = 0; // sameは、帰りのうち行きと同じ道を通った距離
+    for (let j = at + 1; j < coords.length; j++) {
+      const m = cum[j] - cum[at];
+      if (ridden.has(segKey(coords[j - 1], coords[j]))) same += cum[j] - cum[j - 1];
+      if (m - same > 1500) break; // 行きと別の道を進んでいる
+      const i = passed.get(`${coords[j][0]},${coords[j][1]}`);
+      if (i === undefined || same < Math.max(50, m / 2)) continue;
+      const out = cum[at] - cum[i];
+      if (Math.abs(out - m) <= (out + m) / 4 + 200) fork = { j, saved: out + m, back: same };
+    }
+    if (fork) {
+      saved += fork.saved;
+      back += fork.back;
+      at = fork.j;
+    }
+    return { lat: coords[at][0], lon: coords[at][1] };
+  });
+  if (!saved) return { vias: moved, saved, back };
+  const kept = [];
+  for (const v of moved) {
+    if ([start, ...kept].every((p) => meters([p.lat, p.lon], [v.lat, v.lon]) >= 300)) kept.push(v);
+  }
+  return { vias: kept, saved, back };
+}
+
+// スタートから経由地viasを回って戻るルートを計算する。経路がない (経由地が海の上など) か、通らない場所を避けられなければnull。
+// 返すのは {vias, route, pulled: 寄り道を省くように移した経由地, clean: 寄り道がないか, km: 寄り道を省いたときの距離, shape, cost}。
+// shapeとcostは候補の良さで、小さいほど良い。shapeは、獲得標高の目安からのずれの割合に、往復と幹線道路の割合を足したもの。
+// 往復は幹線道路の2倍に数える。獲得標高は距離を目安に合わせたときの値で比べる。円の大きさを直す前の候補どうしも比べるため。
+// costは、shapeに距離の目安からのずれの割合を足したもの
+async function tryLoop(start, vias, target, prefs, nogos) {
+  if (!vias.length) return null;
+  const route = await computeRoute([start, ...vias, start], prefs, nogos).catch((e) => {
+    if (e instanceof NoRoute) return null;
+    throw e;
+  });
+  if (!route || route.stats.no_go_areas_ignored) return null;
+  const { stats } = route;
+  const detour = pullVias(start, vias, route.coords);
+  const km = stats.distance_km - detour.saved / 1000;
+  if (!(km > 0)) return null;
+  const ascent = stats.ascent_m * (target.km / stats.distance_km);
+  const back = Math.max(0, retraced(route.coords).retraced_km - detour.back / 1000);
+  const shape = (target.ascent ? Math.abs(ascent - target.ascent) / target.ascent : 0) + (2 * back + stats.busy_road_km) / km;
+  return { vias, route, pulled: detour.vias, clean: !detour.saved, km, shape, cost: shape + Math.abs(km - target.km) / target.km };
+}
+
+// 候補を仕上げる。距離が目安の1割以内に入るまで、スタートから経由地までの距離を同じ比率で伸び縮みさせる (2回まで)。
+// 経由地への寄り道が残っていれば、移した経由地で計算し直す (2回まで)。ルートにならなければnull
+async function refineLoop(start, first, target, prefs, nogos) {
+  let best = first;
+  for (let n = 0, cur = first; n < 2 && Math.abs(best.km - target.km) > target.km * 0.1; n++) {
+    const k = Math.min(2, Math.max(0.5, target.km / cur.km));
+    cur = await tryLoop(start, cur.pulled.map((v) => ({
+      lat: +(start.lat + (v.lat - start.lat) * k).toFixed(6),
+      lon: +(start.lon + (v.lon - start.lon) * k).toFixed(6),
+    })), target, prefs, nogos);
+    if (!cur) break;
+    if (Math.abs(cur.km - target.km) < Math.abs(best.km - target.km)) best = cur;
+  }
+  for (let n = 0; n < 2 && best && !best.clean; n++) best = await tryLoop(start, best.pulled, target, prefs, nogos);
+  return best;
+}
+
+// ルートaの距離のうち、ルートbと同じ道を通る割合
+function sharedWith(a, b) {
+  const keys = new Set();
+  for (let i = 1; i < b.length; i++) keys.add(segKey(b[i - 1], b[i]));
+  let shared = 0, total = 0;
+  for (let i = 1; i < a.length; i++) {
+    const m = meters(a[i - 1], a[i]);
+    total += m;
+    if (keys.has(segKey(a[i - 1], a[i]))) shared += m;
+  }
+  return shared / (total || 1);
+}
+
+// target: {km, ascent: 獲得標高の目安 (なければnull)}、bearing: 円のある方角 (おまかせならnull)。
+// 返すのは {waypoints, route: planRouteと同じ形} の列。目安に近い順で、3本に満たないこともある
+async function planLoops(start, target, bearing, prefs, nogos) {
+  const shapes = bearing == null ? LOOP_ANY : LOOP_SHAPES.map(([b, long, wide]) => [bearing + b, long, wide]);
+  const r = (target.km * 1000) / LOOP_KM_PER_RADIUS;
+  const firsts = [];
+  await each(shapes, async ([b, long, wide]) => {
+    const c = await tryLoop(start, loopVias(start, b, r, long, wide), target, prefs, nogos);
+    if (c) firsts.push({ ...c, bearing: b });
+  });
+  // 距離はこの後で合わせるので、ここでは比べない
+  firsts.sort((a, b) => a.shape - b.shape);
+  // おまかせでは、方角が90度以上離れた3本を先に仕上げる
+  const apart = (a, b) => Math.abs(((a.bearing - b.bearing + 540) % 360) - 180);
+  const lead = [];
+  if (bearing == null) {
+    for (const c of firsts) if (lead.length < LOOP_COUNT && lead.every((p) => apart(c, p) >= 90)) lead.push(c);
+  }
+  const order = [...lead, ...firsts.filter((c) => !lead.includes(c))];
+  // 先に3本を仕上げる。半分以上が選んだ候補と同じ道になるものは、別の候補として出さない。距離が目安から2割を超えて外れるか、
+  // 往復が1割を超える候補があれば、その数だけ次の候補も仕上げてから選ぶ
+  const fine = ({ route }) => Math.abs(route.stats.distance_km - target.km) <= target.km * 0.2 &&
+    retraced(route.coords).retraced_km <= route.stats.distance_km * 0.1;
+  const done = [];
+  let picked = [];
+  for (let i = 0, n = LOOP_COUNT; n > 0 && i < order.length && i < LOOP_COUNT * 2; i += n, n = LOOP_COUNT - picked.filter(fine).length) {
+    await each(order.slice(i, i + n), async (c) => {
+      const loop = await refineLoop(start, c, target, prefs, nogos);
+      if (loop) done.push(loop);
+    });
+    picked = [];
+    for (const c of done.sort((a, b) => a.cost - b.cost)) {
+      if (picked.length < LOOP_COUNT && picked.every((p) => sharedWith(c.route.coords, p.route.coords) < 0.5)) picked.push(c);
+    }
+  }
+  if (!picked.length) throw new NoRoute("周回ルートの候補を作れませんでした。スタートの場所か距離を変えてお試しください");
+  // 目安から外れた候補や往復の多い候補は、ほかに候補があれば出さない
+  if (picked.some(fine)) picked = picked.filter(fine);
+  return Promise.all(picked.map(async (c) => ({
+    waypoints: [start, ...(c.clean ? c.pulled : c.vias), start], // 経由地は、道路に寄せた位置にして返す
+    route: await finishRoute(c.route),
+  })));
+}
+
+function normLoopTarget(body) {
+  const km = Number(body.distance_km);
+  if (!(km >= 10 && km <= 200)) throw new BadRequest("距離は10〜200kmで指定してください");
+  const ascent = body.ascent_m == null || body.ascent_m === "" ? null : Number(body.ascent_m);
+  if (ascent !== null && !(ascent >= 0 && ascent <= 20000)) throw new BadRequest("獲得標高の目安が不正です");
+  if (body.direction != null && !Object.hasOwn(LOOP_BEARINGS, body.direction)) throw new BadRequest("向きが不正です");
+  return { target: { km, ascent: ascent || null }, bearing: body.direction == null ? null : LOOP_BEARINGS[body.direction] };
 }
 
 // ---- 曲がり角の案内 (FITのコースポイント) ----
@@ -1092,6 +1287,11 @@ const server = http.createServer(async (req, res) => {
     } else if (req.method === "POST" && req.url === "/api/route") {
       const body = await readJson(req);
       json(200, await planRoute(normPoints(body.waypoints, 2, 40), normPrefs(body.prefs), normPoints(body.nogos ?? [], 0, 20), normTrack(body.track), body.reversed === true));
+    } else if (req.method === "POST" && req.url === "/api/loops") {
+      const body = await readJson(req);
+      const { target, bearing } = normLoopTarget(body);
+      const [start] = normPoints([body.start], 1, 1);
+      json(200, { candidates: await planLoops(start, target, bearing, normPrefs(body.prefs), normPoints(body.nogos ?? [], 0, 20)) });
     } else if (req.method === "POST" && req.url === "/api/cues") {
       json(200, { cues: await turnCues(normLine((await readJson(req, 2_000_000)).coords)) });
     } else if (req.method === "POST" && req.url === "/api/geocode") {

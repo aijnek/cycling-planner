@@ -30,6 +30,7 @@
   #results li.note { color: var(--muted); font-size: 12.5px; padding: 3px 6px; }
   ol#wps, ul#nogos { list-style: none; margin: 0; padding: 0; }
   ol#wps li, ul#nogos li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  ol#wps .slot + button { padding: 2px 8px; font-size: 12.5px; } /* ゴールの空欄に出す「周回ルートを作る」 */
   ol#wps .name, ul#nogos .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ol#wps input.name { min-width: 0; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 1px 5px; margin: 0 -4px; background: none; font: inherit; color: inherit; }
   ol#wps input.name:hover, ol#wps input.name:focus { border-color: var(--line); }
@@ -47,6 +48,9 @@
   button.pt { width: 24px; height: 24px; padding: 0; }
   button.pt:hover { transform: scale(1.15); }
   button:disabled { opacity: .45; cursor: default; }
+  /* ルートの計算中とAIの調整中。すぐ終わる計算では見た目を変えない */
+  aside [inert]:not(:disabled) { opacity: .5; transition: opacity .2s .3s; }
+  body.wait { cursor: progress; }
   button.x { border: 0; padding: 0 6px; color: var(--muted); font-size: 16px; line-height: 1; }
   .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
   /* ルート情報は地図の下に横長に置き、サイドパネルの高さを地点とAIとのやりとりに使う */
@@ -122,20 +126,35 @@
   #clear:hover { background: var(--danger-soft); }
   #send:hover:not(:disabled), button.primary:hover { background: var(--primary-hover); }
   button.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
-  /* 書き出しの形式を選ぶ画面 */
-  #exportdlg { width: min(420px, calc(100vw - 32px)); padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--canvas); box-shadow: var(--shadow-xl); color: var(--ink); }
-  #exportdlg::backdrop { background: var(--overlay-scrim); }
-  #exportdlg h2 { font: 600 16px/1.3 var(--font-display); color: var(--text-strong); margin: 0 0 12px; }
-  #exportdlg .field { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
-  #exportdlg .field input { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); padding: 5px 8px; font: inherit; font-size: 14px; color: var(--ink); }
-  #exportdlg fieldset { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
-  #exportdlg legend { font-size: 12.5px; color: var(--muted); padding: 0; margin-bottom: 4px; }
+  /* 書き出しの形式を選ぶ画面と、周回ルートの条件を入れる画面 */
+  dialog { width: min(420px, calc(100vw - 32px)); padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--canvas); box-shadow: var(--shadow-xl); color: var(--ink); }
+  dialog::backdrop { background: var(--overlay-scrim); }
+  dialog h2 { font: 600 16px/1.3 var(--font-display); color: var(--text-strong); margin: 0 0 12px; }
+  dialog .field { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+  dialog .field input, dialog .field select { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); padding: 5px 8px; font: inherit; font-size: 14px; color: var(--ink); }
+  dialog fieldset { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
+  dialog legend { font-size: 12.5px; color: var(--muted); padding: 0; margin-bottom: 4px; }
   .format { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
   .format:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
   .format input { margin: 3px 0 0; accent-color: var(--primary); }
   .format span { font-size: 12.5px; color: var(--muted); }
   .format b { display: block; font-size: 14px; font-weight: 500; color: var(--text-strong); }
-  #exportdlg .buttons { justify-content: flex-end; gap: 8px; }
+  dialog .buttons { justify-content: flex-end; gap: 8px; }
+  #loopmsg { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
+  #loopmsg:empty { display: none; }
+  #loopmsg.err { color: var(--danger); }
+  #loopmsg.busy::before { content: ""; flex: none; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; }
+  /* 周回ルートの候補の一覧。選んでいる候補の行に色を付ける */
+  #loops h2 { display: flex; justify-content: space-between; align-items: center; }
+  #loops table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #loops th { padding: 0 4px; color: var(--muted); font-size: 11.5px; font-weight: 400; text-align: right; }
+  #loops td { padding: 3px 4px; text-align: right; }
+  #loops th:first-child, #loops td:first-child { text-align: left; }
+  #loopagain { margin-top: 6px; padding: 2px 8px; font-size: 12.5px; }
+  #loops tbody tr { cursor: pointer; }
+  #loops tbody tr:hover { background: var(--bg); }
+  #loops tbody tr[aria-current=true] { background: var(--primary-soft); color: var(--text-strong); font-weight: 500; }
+  .loop-line { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
   #map { grid-area: 1 / 2; min-height: 0; }
   /* 立体表示の地図 (map3d.js)。Leafletの地図と同じ場所に重ね、Leafletの地図 (z-index 400) より手前、右側と下の操作ボタン (z-index 1000) より奥に置く。
@@ -199,6 +218,14 @@
       <h1>Cycling Route Planner</h1>
       <button id="import">GPXを取り込む</button>
       <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
+    </section>
+    <section id="loops" hidden>
+      <h2>周回ルートの候補<button class="x" id="loopsclose" aria-label="候補の一覧を閉じる">×</button></h2>
+      <table>
+        <thead><tr><th>候補</th><th>距離</th><th>獲得標高</th><th>未舗装</th></tr></thead>
+        <tbody id="looprows"></tbody>
+      </table>
+      <button id="loopagain" aria-haspopup="dialog">条件を変える</button>
     </section>
     <section>
       <h2>地点</h2>
@@ -296,6 +323,36 @@
   </form>
 </dialog>
 
+<dialog id="loopdlg" aria-labelledby="looptitle">
+  <form id="loopform" method="dialog">
+    <h2 id="looptitle">周回ルートを作る</h2>
+    <label class="field">距離 (km)
+      <input id="loopkm" type="number" min="10" max="200" step="1" inputmode="numeric" required>
+    </label>
+    <label class="field">獲得標高の目安 (m)
+      <input id="loopasc" type="number" min="0" max="20000" step="1" inputmode="numeric" placeholder="指定なし">
+    </label>
+    <label class="field">向き
+      <select id="loopdir">
+        <option value="">おまかせ</option>
+        <option value="n">北</option>
+        <option value="ne">北東</option>
+        <option value="e">東</option>
+        <option value="se">南東</option>
+        <option value="s">南</option>
+        <option value="sw">南西</option>
+        <option value="w">西</option>
+        <option value="nw">北西</option>
+      </select>
+    </label>
+    <p id="loopmsg" role="status"></p>
+    <div class="row buttons">
+      <button type="button" id="loopcancel">キャンセル</button>
+      <button class="primary" id="loopgo">候補を作る</button>
+    </div>
+  </form>
+</dialog>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("ja-JP");
@@ -359,6 +416,12 @@ const lines = L.layerGroup().addTo(map);
 const markers = L.layerGroup().addTo(map);
 let endMarkers = []; // 表示中のスタートとゴールのマーカー
 
+// 表示範囲を合わせるときだけ、拡大率を0.25刻みにする。整数の拡大率だけだと、
+// わずかに収まらないルートが1段階小さく (半分の大きさで) 表示される
+function fineZoom(fn) {
+  map.options.zoomSnap = 0.25;
+  try { fn(); } finally { map.options.zoomSnap = 1; }
+}
 // ルート全体が収まる位置とズームにする。ボタンはズームボタンのすぐ下に置く
 const fitRoute = () => fitTo(route.coords);
 const fitControl = L.control({ position: "topleft" });
@@ -462,14 +525,14 @@ function draw3d() {
 // 立体表示では標高で映る位置が変わるので、標高も渡す
 function fitTo(coords, padding = 30, maxZoom) {
   if (in3d) three.fit(coords, padding, maxZoom);
-  else map.fitBounds(coords.map(([lat, lon]) => [lat, lon]), { padding: [padding, padding], maxZoom });
+  else fineZoom(() => map.fitBounds(coords.map(([lat, lon]) => [lat, lon]), { padding: [padding, padding], maxZoom }));
 }
 
 // 表示中の地図を、いまの表示に戻す関数を返す
 function keepView() {
   if (in3d) return three.keepView();
   const center = map.getCenter(), zoom = map.getZoom();
-  return () => map.setView(center, zoom);
+  return () => fineZoom(() => map.setView(center, zoom));
 }
 
 // 地点は {lat, lon, name?, at?, out?}。地図とAIの両方で S / 1, 2, ... / G / A, B, ... のラベルで呼ぶ
@@ -485,6 +548,7 @@ const NOGO_NOTE = "通らない場所を避ける経路が見つからないた�
 let route = null;     // {coords: [[lat, lon, ele]], stats, wpIndex?, waypoints?}
 let routeName = "";   // ルート名。取り込んだGPXの名前か、前に書き出したときの名前。空なら日付と距離から付ける
 const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
+let loops = null;     // 周回ルートの候補 [{waypoints, route}]。いまのルートがこの中の1本である間だけ、一覧と地図に出す
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
@@ -533,7 +597,8 @@ $("undo").onclick = undo;
 $("redo").onclick = redo;
 document.addEventListener("keydown", (e) => {
   // 入力欄では文字入力の取り消しを優先する
-  if (!(e.metaKey || e.ctrlKey) || e.target.matches("input:not([type=checkbox]), textarea")) return;
+  // 書き出しや周回ルートの画面を開いている間は、後ろのルートを変えない
+  if (!(e.metaKey || e.ctrlKey) || e.target.matches("input:not([type=checkbox]), textarea") || document.querySelector("dialog[open]")) return;
   const key = e.key.toLowerCase();
   // やり直すは ⇧⌘Z / Ctrl+Shift+Z と、Windowsで一般的な Ctrl+Y
   const fn = key === "z" ? (e.shiftKey ? redo : undo) : key === "y" && e.ctrlKey && !e.shiftKey ? redo : null;
@@ -541,6 +606,26 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   fn();
 });
+
+// ルートの計算中とAIの調整中は、地図とサイドパネルの地点・操作のボタンを使えないようにする。
+// 計算が終わる前に地点を足したり動かしたりすると、計算が重なって遅くなり、AIの調整中の変更はAIのルートで消えるため。
+// 元に戻すだけは残し、時間のかかる計算を取りやめられるようにする (AIの調整中は元に戻せない)
+let lockedFocus = null; // 使えなくしたときにフォーカスがあった要素
+function lockUi() {
+  const on = routePending || busy, was = $("map").inert;
+  for (const el of [$("map"), $("map3d"), $("top")]) el.inert = on;
+  for (const b of $("actions").querySelectorAll("button")) b.inert = on && (busy || !["undo", "redo"].includes(b.id));
+  document.body.classList.toggle("wait", on);
+  if (on === was) return;
+  if (on) {
+    lockedFocus = document.activeElement;
+    three?.closePopup();
+    return map.closePopup();
+  }
+  // キーボードで操作していた場所に戻す
+  if (document.activeElement === document.body && lockedFocus?.isConnected) lockedFocus.focus();
+  lockedFocus = null;
+}
 
 // ルート上の地点を、ラベルと操作つきで順に並べる
 function entries() {
@@ -577,6 +662,15 @@ function draw() {
   placeGhost.setIcon(start ? icon("G", "goal") : icon("S", "start"));
   if (start && goal) movePlaceGhost();
   analyzeRoute();
+  // 周回ルートのほかの候補は、いまのルートの下に灰色の線で出す。線を押すとその候補に切り替える
+  shownLoops().forEach((c, i) => {
+    if (c.route === route) return;
+    const ll = c.route.coords.map(([lat, lon]) => [lat, lon]);
+    L.polyline(ll, { color: "#fff", weight: 7, opacity: 0.8, interactive: false }).addTo(lines);
+    L.polyline(ll, { color: "#667085", weight: 4, className: "loop-line", bubblingMouseEvents: false }).addTo(lines)
+      .bindTooltip(`候補${i + 1}`, { sticky: true })
+      .on("click", () => showLoop(c));
+  });
   if (route) {
     const ll = route.coords.map(([lat, lon]) => [lat, lon]);
     // 計算し直している間は、前のルートを薄くする
@@ -613,7 +707,8 @@ function draw() {
       const q = map.layerPointToLatLng(map.latLngToLayerPoint(m.getLatLng()).add([13 - ax, 13 - ay]));
       movePoint(e, { lat: q.lat, lon: q.lng });
     });
-    m.bindPopup(() => menu([["この地点を削除", () => { checkpoint(); e.remove(); reroute(); }]]));
+    // スタートの印からは、周回ルートも作れる
+    m.bindPopup(() => menu([...(e.p === start ? [["周回ルートを作る", openLoopDialog]] : []), ["この地点を削除", () => removePoint(e)]]));
   }
   layoutEnds();
   nogos.forEach((p, i) => {
@@ -720,6 +815,14 @@ function drawWps() {
   const slot = (cls, label, name) => {
     const li = document.createElement("li");
     li.innerHTML = `<span class="pt slot ${cls}" role="img" aria-label="${name}は未設定">${label}</span>`;
+    // スタートだけを置いた状態では、ゴールを置く代わりに周回ルートを作れる
+    if (cls === "goal" && start) {
+      const b = document.createElement("button");
+      b.textContent = "周回ルートを作る";
+      b.setAttribute("aria-haspopup", "dialog");
+      b.onclick = openLoopDialog;
+      li.append(b);
+    }
     return li;
   };
   $("wps").replaceChildren(...(start ? [] : [slot("start", "S", "スタート")]), ...entries().map((e) => {
@@ -739,7 +842,7 @@ function drawWps() {
       if (name !== (e.p.name ?? "")) renamePoint(e, name);
       drawWps(); // 入力中に見送った作り直しをここで行う
     };
-    li.querySelector("button").onclick = () => { checkpoint(); e.remove(); reroute(); };
+    li.querySelector("button").onclick = () => removePoint(e);
     return li;
   }), ...(goal ? [] : [slot("goal", "G", "ゴール")]));
 }
@@ -766,6 +869,7 @@ function drawSide() {
     li.querySelector("button").onclick = () => removeNogo(i);
     return li;
   }));
+  drawLoops();
   $("undo").disabled = !undoStack.length;
   $("redo").disabled = !redoStack.length;
 
@@ -795,6 +899,7 @@ function drawSide() {
   $("reverse").disabled = !(start && goal) || busy;
   $("fit").classList.toggle("leaflet-disabled", !route);
   $("fit").setAttribute("aria-disabled", String(!route));
+  lockUi();
   drawProfile();
 
   $("pins").replaceChildren(...pins.map((p, i) => {
@@ -811,6 +916,8 @@ const hoverDot = L.circleMarker([0, 0], { radius: 6, color: "#fff", weight: 2, f
 const grip = L.circleMarker([0, 0], { radius: 8, color: "#4c3fe0", weight: 3, fillColor: "#fff", fillOpacity: 1, interactive: false });
 // Shift+ドラッグで範囲を囲み始めたら、ルートの線の上で出していた丸印と標高プロファイルの縦線を消す
 map.on("boxzoomstart", () => { grip.remove(); showAt(); });
+// 囲んだ範囲への拡大も0.25刻みにする。Leafletは整数の拡大率で合わせ始めるので、同じ範囲で合わせ直す
+map.on("boxzoomend", (e) => fineZoom(() => map.fitBounds(e.boxZoomBounds)));
 
 // 標高プロファイルのi番目の点を、プロファイル上の縦線と地図上の丸印の両方で示す。iを省くと消す。dotがfalseなら地図上の丸印は出さない
 function showAt(i, dot = true) {
@@ -1050,6 +1157,7 @@ function bendTrack(pts, i, p, at, snap) {
 // 地点eをqへ動かす
 function movePoint(e, q) {
   checkpoint();
+  if (e.cls !== "via") clearChat();
   if (e.p.at != null && start && goal) {
     const pts = [start, ...vias, goal];
     // 軌跡に沿って動かせるように、線の近く (12px) で離したら軌跡上に置く
@@ -1058,6 +1166,13 @@ function movePoint(e, q) {
   } else {
     e.move(q);
   }
+  reroute();
+}
+
+function removePoint(e) {
+  checkpoint();
+  if (e.cls !== "via") clearChat();
+  e.remove();
   reroute();
 }
 
@@ -1146,6 +1261,7 @@ function setEnd(cls, p) {
   const e = entries().find((x) => x.cls === cls);
   if (e) return movePoint(e, p);
   checkpoint();
+  clearChat();
   if (cls === "start") start = p;
   else goal = p;
   reroute();
@@ -1258,6 +1374,7 @@ $("reverse").onclick = () => {
 
 $("clear").onclick = () => {
   checkpoint();
+  clearChat();
   start = goal = null;
   vias = [];
   pins = [];
@@ -1312,6 +1429,143 @@ $("search").onsubmit = async (e) => {
     show(j.results[0]);
   } catch (err) {
     note(err.message);
+  }
+};
+
+// ---- 周回ルートの候補 ----
+
+const LOOP_KEY = "cycling-planner-loop"; // 前回入れた条件 {km, ascent, dir}
+let loopSeq = 0;     // 条件の画面を閉じたあとに届いた結果を使わないため
+let loopRows = null; // 一覧に行を作ってある候補 (loops)
+let loopClickAt = 0; // 候補の行を最後にクリックした時刻
+
+// 一覧と地図に出す候補。候補を選んだあとでルートを変えたら出さない。元に戻せばまた出る
+const shownLoops = () => (!routePending && loops?.some((c) => c.route === route) ? loops : []);
+
+// 候補cをいまのルートにする。スタート・経由地・ゴールが置かれ、ほかのルートと同じように編集できる
+function showLoop(c) {
+  if (busy || c.route === route) return;
+  checkpoint();
+  clearChat();
+  routeSeq++; // 計算中の結果で上書きされないようにする
+  routePending = false;
+  setPoints(c.waypoints);
+  track = null;
+  trackReversed = false;
+  routeName = "";
+  nogos = c.route.nogos;
+  route = c.route;
+  setStatus("");
+  draw();
+}
+
+// 候補cの線を、表示中の地図 (立体表示の間は立体表示の地図) に太く示す。cを省くと消す
+function markLoop(c) {
+  const lines = c ? [c.route.coords] : [];
+  if (in3d) return three.setHighlight(lines);
+  if (!c) return hoverLine.remove();
+  hoverLine.setLatLngs(lines.map((l) => l.map(([lat, lon]) => [lat, lon]))).addTo(map).bringToBack();
+}
+
+function drawLoops() {
+  const list = shownLoops();
+  $("loops").hidden = !list.length;
+  if (!list.length) return markLoop();
+  // 行は候補が変わったときだけ作り直す。キーボードで選んだ行からフォーカスを外さないため
+  if (loopRows !== list) {
+    loopRows = list;
+    $("looprows").replaceChildren(...list.map((c, i) => {
+      const tr = document.createElement("tr");
+      const s = c.route.stats;
+      tr.tabIndex = 0;
+      for (const text of [i + 1, `${s.distance_km} km`, s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-", `${s.unpaved_km} km`]) {
+        tr.insertCell().textContent = text;
+      }
+      tr.onclick = (e) => {
+        loopClickAt = e.timeStamp;
+        showLoop(c);
+      };
+      tr.onkeydown = (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        showLoop(c);
+      };
+      // カーソルを載せている候補を地図に示す
+      tr.onpointerenter = (e) => e.pointerType === "mouse" && markLoop(c);
+      tr.onpointerleave = () => markLoop();
+      return tr;
+    }));
+  }
+  list.forEach((c, i) => $("looprows").children[i].setAttribute("aria-current", String(c.route === route)));
+}
+
+$("loopsclose").onclick = () => { loops = null; draw(); };
+
+// 候補の行のダブルクリックで、その候補に決める。ほかの候補と一覧を消し、決めたルートの全体が入るように地図を合わせる。
+// クリックで選んだだけのときは、候補を見比べられるように地図を動かさない。
+// 1回目のクリックで候補が切り替わると、地点の一覧やAIとのやりとりの高さが変わって行がずれることがある。
+// 2回目のクリックはどこに当たってもここで受け取り、隣の候補やほかのボタンを押したことにしない
+document.addEventListener("click", (e) => {
+  if (e.detail < 2 || e.timeStamp - loopClickAt > 1000) return;
+  e.stopPropagation();
+  e.preventDefault();
+  if (!shownLoops().length) return;
+  loops = null;
+  draw();
+  fitRoute();
+}, true);
+$("loopagain").onclick = () => openLoopDialog();
+
+// 条件を入れる画面を開く。前回の条件を入れておく。スタートを置いたあと、地点の一覧のゴールの空欄と、地図のスタートの印、候補の一覧から開く
+function openLoopDialog() {
+  if (!start || busy) return;
+  let last = {};
+  try { last = JSON.parse(localStorage.getItem(LOOP_KEY)) ?? {}; } catch {}
+  $("loopkm").value = last.km ?? 50;
+  $("loopasc").value = last.ascent ?? "";
+  $("loopdir").value = last.dir ?? "";
+  $("loopdlg").showModal();
+  $("loopkm").select();
+}
+$("loopcancel").onclick = () => $("loopdlg").close();
+
+// 候補を作っている間は条件の画面を開いたままにする。地図とサイドパネルは操作できない
+function setLoopWorking(on, error = "") {
+  for (const id of ["loopkm", "loopasc", "loopdir", "loopgo"]) $(id).disabled = on;
+  $("loopmsg").textContent = on ? "候補を作成中" : error;
+  $("loopmsg").className = on ? "busy" : error ? "err" : "";
+}
+
+// キャンセルやEscで閉じたら、作成中の結果は使わない
+$("loopdlg").onclose = () => {
+  loopSeq++;
+  setLoopWorking(false);
+};
+
+$("loopform").onsubmit = async (e) => {
+  e.preventDefault();
+  const km = Number($("loopkm").value), ascent = $("loopasc").value === "" ? null : Number($("loopasc").value), dir = $("loopdir").value || null;
+  try { localStorage.setItem(LOOP_KEY, JSON.stringify({ km, ascent, dir })); } catch {}
+  const seq = ++loopSeq;
+  setLoopWorking(true);
+  try {
+    const r = await fetch("/api/loops", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      // 取り込んだルートの上の位置 (at) は送らない。候補は取り込んだルートを使わない
+      body: JSON.stringify({ start: { lat: start.lat, lon: start.lon, name: start.name }, distance_km: km, ascent_m: ascent, direction: dir, prefs, nogos }),
+    });
+    const j = await r.json();
+    if (seq !== loopSeq) return;
+    if (!r.ok) throw new Error(j.error);
+    $("loopdlg").close();
+    loops = j.candidates;
+    showLoop(loops[0]);
+    fitTo(loops.flatMap((c) => c.route.coords));
+  } catch (err) {
+    if (seq !== loopSeq) return;
+    setLoopWorking(false, err.message);
+    $("loopkm").focus();
   }
 };
 
@@ -1435,6 +1689,7 @@ $("gpxfile").onchange = async (e) => {
   try {
     const gpx = readGpx(await file.text());
     checkpoint();
+    clearChat();
     routeName = gpx.name;
     fitTo(gpx.pts);
     loadTrack(gpx);
@@ -1578,12 +1833,20 @@ function bubble(cls, text) {
   return el;
 }
 
+// AIとのやりとりを消す。スタートやゴールを変えたり、ルートを作り直したりしたあとは、
+// 前のルートについてのやりとりが合わなくなるため。元に戻すでAIのルートに戻っても、やりとりは戻さない
+function clearChat() {
+  history = [];
+  $("log").replaceChildren();
+}
+
 async function send() {
   const text = $("msg").value.trim();
   if (!text || busy) return;
   busy = true;
   $("send").disabled = true;
   $("base").disabled = $("reverse").disabled = true;
+  lockUi();
   $("msg").value = "";
   bubble("user", text);
   history.push({ role: "user", content: text });
