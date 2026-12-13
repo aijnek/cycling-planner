@@ -72,14 +72,11 @@
   #profile { display: block; width: 100%; height: var(--prof, 70px); min-height: 70px; max-height: 40vh; background: var(--bg); border-radius: 6px; cursor: crosshair; }
   #profile-tip { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 4px; background: #f6f7f9d9; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
   #profile-tip:empty { display: none; }
-  /* ルート沿いの補給・休憩地点。地図の印、地図の切り替えの見本、標高プロファイルの目盛りに同じ色を使う */
+  /* ルート沿いの補給地点。地図の印と標高プロファイルの目盛りに同じ色を使う */
   .poi { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 10px/1 system-ui, sans-serif; border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
   #map.far .poi { transform: scale(.55); font-size: 0; } /* 広い範囲を見ている間は小さな丸にする */
   .k-convenience_store { background: #e8590c; stroke: #e8590c; } .k-roadside_station { background: #2b8a3e; stroke: #2b8a3e; }
-  .k-drinking_water { background: #1c7ed6; stroke: #1c7ed6; } .k-toilet { background: #9c36b5; stroke: #9c36b5; } .k-station { background: #495057; stroke: #495057; }
-  .poi-key { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 50%; vertical-align: -1px; }
-  #gapnote { color: #b42318; }
-  #gapnote button { margin-left: 8px; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; text-decoration: underline; }
+  .k-drinking_water { background: #1c7ed6; stroke: #1c7ed6; }
   /* 計算中やエラーの表示は地図の上端中央に重ねる。地図の操作ボタン (z-index 1000) より手前に置く */
   #status { grid-area: 1 / 2; place-self: start center; z-index: 1001; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 260px); margin: 10px 0 0; padding: 3px 10px; border-radius: 12px; background: #fffffff0; box-shadow: 0 1px 4px rgba(0,0,0,.3); color: var(--muted); font-size: 12.5px; pointer-events: none; }
   #status:empty { display: none; }
@@ -239,10 +236,9 @@
     <div id="legend" hidden>勾配<span><i class="g0"></i>3%未満</span><span><i class="g1"></i>3〜6%</span><span><i class="g2"></i>6〜9%</span><span><i class="g3"></i>9%以上</span></div>
   </div>
   <p class="hint" id="unknownnote" hidden></p>
-  <p class="hint" id="gapnote" hidden></p>
   <div id="profrow">
     <div id="profwrap">
-      <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><clipPath id="profile-clip"><path id="profile-area"/></clipPath><g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g><rect id="profile-sel" y="0" height="100" fill="#1d24331f" style="display: none"/><path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><g id="profile-gaps" fill="#cf222e"></g><g id="profile-pois" stroke-width="2"></g><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
+      <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><clipPath id="profile-clip"><path id="profile-area"/></clipPath><g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g><rect id="profile-sel" y="0" height="100" fill="#1d24331f" style="display: none"/><path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><g id="profile-pois" stroke-width="2"></g><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
       <span id="profile-tip"></span>
     </div>
     <div id="climbs" hidden>
@@ -289,25 +285,10 @@ const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z
   maxZoom: 19,
   attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>',
 });
-// ルート沿いの補給・休憩地点は種類ごとのレイヤーにして、地図と航空写真の切り替えの下で表示を切り替える
-const POI_KINDS = { // 種類 -> [名前, 地図の印の文字]。種類はserver.jsと同じ値
-  convenience_store: ["コンビニ", "コ"], roadside_station: ["道の駅", "道"], drinking_water: ["水場", "水"], toilet: ["トイレ", "WC"], station: ["駅", "駅"],
-};
-const POI_SHOWN_KEY = "cycling-planner-pois";
-const poiLayers = Object.fromEntries(Object.keys(POI_KINDS).map((k) => [k, L.layerGroup()]));
-// 表示する種類。初めは補給できる場所だけにし、数の多いトイレと駅は選んだときだけ出す
-const poiShown = new Set((() => { try { return JSON.parse(localStorage.getItem(POI_SHOWN_KEY)); } catch {} })() ?? ["convenience_store", "roadside_station", "drinking_water"]);
-for (const k of poiShown) poiLayers[k]?.addTo(map);
-L.control.layers({ "地図": street, "航空写真": photo },
-  Object.fromEntries(Object.entries(POI_KINDS).map(([k, [label]]) => [`<span class="poi-key k-${k}"></span>${label}`, poiLayers[k]])),
-  { collapsed: matchMedia("(max-width: 760px)").matches }).addTo(map); // 狭い画面では地図を広く使うため、ボタンを押したときだけ開く
-map.on("overlayadd overlayremove", (e) => {
-  const kind = Object.keys(poiLayers).find((k) => poiLayers[k] === e.layer);
-  if (e.type === "overlayadd") poiShown.add(kind);
-  else poiShown.delete(kind);
-  try { localStorage.setItem(POI_SHOWN_KEY, JSON.stringify([...poiShown])); } catch {}
-  drawProfile();
-});
+L.control.layers({ "地図": street, "航空写真": photo }, null, { collapsed: false }).addTo(map);
+// ルート沿いの補給地点。種類 (server.jsと同じ値) -> [名前, 地図の印の文字]
+const POI_KINDS = { convenience_store: ["コンビニ", "コ"], roadside_station: ["道の駅", "道"], drinking_water: ["水場", "水"] };
+const pois = L.layerGroup().addTo(map);
 const togglePoiSize = () => map.getContainer().classList.toggle("far", map.getZoom() < 13);
 map.on("zoomend", togglePoiSize);
 togglePoiSize();
@@ -506,15 +487,15 @@ function draw() {
   drawSide();
 }
 
-// ---- ルート沿いの補給・休憩地点 ----
+// ---- ルート沿いの補給地点 ----
 
 let poiRoute = null; // 地図の印を作ったルート
 
-// ルートから300m以内の地点 (route.pois、サーバーが求める) を種類ごとのレイヤーに置く。クリックすると地点の使い道を選べる
+// ルートから300m以内の地点 (route.pois、サーバーが求める) を地図に置く。クリックすると地点の使い道を選べる
 function drawPois() {
   if (poiRoute === route) return;
   poiRoute = route;
-  for (const g of Object.values(poiLayers)) g.clearLayers();
+  pois.clearLayers();
   for (const p of route?.pois ?? []) {
     if (!POI_KINDS[p.kind]) continue;
     const [label, glyph] = POI_KINDS[p.kind];
@@ -526,19 +507,8 @@ function drawPois() {
       zIndexOffset: -1000, // 地点のマーカーを隠さない
     }).bindTooltip(tip, { direction: "top", offset: [0, -8] })
       .on("click", () => openMenu(L.latLng(p.lat, p.lon), p.name))
-      .addTo(poiLayers[p.kind]);
+      .addTo(pois);
   }
-}
-
-// ルートのスタートから距離from〜to(m)の範囲が収まるように地図を動かす
-function fitSection(from, to) {
-  const c = route.coords;
-  const pts = [];
-  for (let i = 0, d = 0; i < c.length && d <= to; i++) {
-    if (i) d += map.distance(c[i - 1], c[i]);
-    if (d >= from) pts.push([c[i][0], c[i][1]]);
-  }
-  if (pts.length) map.fitBounds(pts, { padding: [40, 40] });
 }
 
 // ---- 進行方向の矢印 ----
@@ -658,16 +628,6 @@ function drawSide() {
   // 取り込んだままの区間のうち、地図の道路に照合できなかった分
   $("unknownnote").hidden = !s?.unknown_km;
   $("unknownnote").textContent = s?.unknown_km ? `道路の情報が分からない区間が ${s.unknown_km} km あり、トンネル・未舗装・幹線道路には含まれていません。` : "";
-  // 補給できる場所のない長い区間。範囲を押すと地図をその区間に合わせる
-  const gaps = s?.supply_gaps ?? [];
-  $("gapnote").hidden = !gaps.length;
-  $("gapnote").replaceChildren(...(gaps.length ? ["コンビニ・道の駅・水場のない区間が30 km以上続きます"] : []), ...gaps.map((g) => {
-    const b = document.createElement("button");
-    b.textContent = `${g.from_km}〜${g.to_km} km（${g.length_km} km）`;
-    b.title = "地図をこの区間に合わせます";
-    b.onclick = () => fitSection(g.from_km * 1000, g.to_km * 1000);
-    return b;
-  }));
   $("s-tun").textContent = s ? (s.tunnels.length ? `${s.tunnels.length}か所 ${fmt(s.tunnel_m)} m` : "なし") : "-";
   $("s-unp").textContent = s ? `${s.unpaved_km} km` : "-";
   $("s-busy").textContent = s ? `${s.busy_road_km} km` : "-";
@@ -750,7 +710,6 @@ function drawProfile() {
     $("profile-path").setAttribute("d", "");
     $("profile-area").setAttribute("d", "");
     $("profile-grades").replaceChildren();
-    $("profile-gaps").replaceChildren();
     $("profile-pois").replaceChildren();
     $("profile-sel").style.display = "none";
     $("s-ele").textContent = "-";
@@ -782,14 +741,8 @@ function drawProfile() {
     return r;
   }));
 
-  // 補給できる場所のない長い区間を下端の赤い帯で、表示中の種類の地点を下端の目盛りで示す
-  const bar = (x, w) => {
-    const r = document.createElementNS(NS, "rect");
-    for (const [k, v] of [["x", x], ["width", w], ["y", 96], ["height", 4]]) r.setAttribute(k, v);
-    return r;
-  };
-  $("profile-gaps").replaceChildren(...(route.stats.supply_gaps ?? []).map((g) => bar(X(g.from_km * 1000), X((g.to_km - g.from_km) * 1000))));
-  $("profile-pois").replaceChildren(...(route.pois ?? []).filter((p) => poiShown.has(p.kind)).flatMap((p) => p.d.map((at) => {
+  // ルート沿いの補給地点を下端の目盛りで示す
+  $("profile-pois").replaceChildren(...(route.pois ?? []).filter((p) => POI_KINDS[p.kind]).flatMap((p) => p.d.map((at) => {
     const l = document.createElementNS(NS, "line");
     const x = Math.min(X(at), 600).toFixed(1);
     for (const [k, v] of [["class", `k-${p.kind}`], ["x1", x], ["x2", x], ["y1", 86], ["y2", 100], ["vector-effect", "non-scaling-stroke"]]) l.setAttribute(k, v);
