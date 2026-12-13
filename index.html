@@ -1306,6 +1306,7 @@ $("search").onsubmit = async (e) => {
 const LOOP_KEY = "cycling-planner-loop"; // 前回入れた条件 {km, ascent, dir}
 let loopSeq = 0;     // 条件の画面を閉じたあとに届いた結果を使わないため
 let loopRows = null; // 一覧に行を作ってある候補 (loops)
+let loopClickAt = 0; // 候補の行を最後にクリックした時刻
 
 // 一覧と地図に出す候補。候補を選んだあとでルートを変えたら出さない。元に戻せばまた出る
 const shownLoops = () => (!routePending && loops?.some((c) => c.route === route) ? loops : []);
@@ -1341,13 +1342,9 @@ function drawLoops() {
       for (const text of [i + 1, `${s.distance_km} km`, s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-", `${s.unpaved_km} km`]) {
         tr.insertCell().textContent = text;
       }
-      tr.onclick = () => showLoop(c);
-      // ダブルクリックでこの候補に決める。ほかの候補と一覧を消す
-      tr.ondblclick = () => {
+      tr.onclick = (e) => {
+        loopClickAt = e.timeStamp;
         showLoop(c);
-        if (c.route !== route) return;
-        loops = null;
-        draw();
       };
       tr.onkeydown = (e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
@@ -1364,6 +1361,18 @@ function drawLoops() {
 }
 
 $("loopsclose").onclick = () => { loops = null; draw(); };
+
+// 候補の行のダブルクリックで、その候補に決める。ほかの候補と一覧を消す。
+// 1回目のクリックで候補が切り替わると、地点の一覧やAIとのやりとりの高さが変わって行がずれることがある。
+// 2回目のクリックはどこに当たってもここで受け取り、隣の候補やほかのボタンを押したことにしない
+document.addEventListener("click", (e) => {
+  if (e.detail < 2 || e.timeStamp - loopClickAt > 1000) return;
+  e.stopPropagation();
+  e.preventDefault();
+  if (!shownLoops().length) return;
+  loops = null;
+  draw();
+}, true);
 $("loopagain").onclick = () => openLoopDialog();
 
 // 条件を入れる画面を開く。前回の条件を入れておく。スタートを置いたあと、地点の一覧のゴールの空欄と、地図のスタートの印、候補の一覧から開く
