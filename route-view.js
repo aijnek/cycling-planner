@@ -42,11 +42,11 @@ const GRADE_COLORS = ["#d4d2f4", "#f6c445", "#ee8434", "#d43a3a"];
 const GRADE_LABELS = ["3%未満", "3〜6%", "6〜9%", "9%以上"];
 export const GRADE_LEGEND = `勾配${GRADE_LABELS.map((l, i) => `<span><i style="background: ${GRADE_COLORS[i]}"></i>${l}</span>`).join("")}`;
 
-// coordsは [[lat, lon, ele]]。標高のない点を除いて勾配と上り区間を求める。返すのは
+// coordsは [[lat, lon, ele]]、sourceは標高の出所 (server.jsのele_source)。標高のない点を除いて勾配と上り区間を求める。返すのは
 // {pts: 標高のある点, xs, grid, max, maxAt, climbs (grade.jsのanalyzeの結果), bands: 塗り分けの区間}。求められなければnull
-export function profileOf(coords) {
+export function profileOf(coords, source) {
   const pts = coords.filter((c) => c[2] != null);
-  const a = pts.length >= 2 ? analyze(pts) : null;
+  const a = pts.length >= 2 ? analyze(pts, source) : null;
   // 200m以上、全体の1/300以上の長さの区間ごとに、平均勾配で塗り分ける
   return a?.grid.length ? { pts, ...a, bands: bands(a.grid, Math.max(200, a.xs.at(-1) / 300)) } : null;
 }

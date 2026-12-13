@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import Anthropic from "@anthropic-ai/sdk";
 import { analyze } from "./grade.js";
+import { gsiElevation } from "./gsi.js";
 
 const PORT = Number(process.env.PORT) || 5173;
 const BROUTER = "http://localhost:17777/brouter"; // compose.yaml のBRouterコンテナ
@@ -111,6 +112,11 @@ const isBusy = (t) => /^(trunk|primary)/.test(t.highway);
 const roadKinds = (tags) =>
   !tags ? ["unknown"] : [tags.tunnel === "yes" && "tunnel", isUnpaved(tags) && "unpaved", isBusy(tags) && "busy"].filter(Boolean);
 
+// 橋とトンネルの区間 [{from, to}]。地理院の標高は地面の高さなので、この区間は使わない (gsi.js)
+const isStructure = (t) => (t?.bridge && t.bridge !== "no") || (t?.tunnel && !["no", "culvert"].includes(t.tunnel));
+const structureSections = (rows, coords) =>
+  roadSections(rows, coords, (t) => (isStructure(t) ? ["structure"] : [])).filter((s) => s.kinds.length).map(({ from, to }) => ({ from, to }));
+
 // 種類が同じ区間が続く所を1つにまとめる。区間はルートの線の点の番号の範囲 {from, to} と種類kinds
 function mergeSections(list) {
   const out = [];
@@ -124,7 +130,7 @@ function mergeSections(list) {
 
 // 「同じタグが続く区間」の列rowsを、線coordsの上の区間に置き換える。画面でルートの線を色分けし、ルート情報の項目を選んだときに
 // その区間を示すのに使う。行の距離の比率で位置を決め、最も近い点で区切る
-function roadSections(rows, coords) {
+function roadSections(rows, coords, kinds = roadKinds) {
   const cum = [0];
   for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + meters(coords[i - 1], coords[i]));
   const scale = cum.at(-1) / (rows.reduce((s, r) => s + r.m, 0) || 1);
@@ -134,7 +140,7 @@ function roadSections(rows, coords) {
     const d = (m += row.m) * scale;
     while (k < cum.length - 1 && cum[k + 1] <= d) k++;
     const to = k < cum.length - 1 && cum[k + 1] - d < d - cum[k] ? k + 1 : k;
-    list.push({ from: list.at(-1)?.to ?? 0, to, kinds: roadKinds(row.tags) });
+    list.push({ from: list.at(-1)?.to ?? 0, to, kinds: kinds(row.tags) });
   }
   if (list.length) list.at(-1).to = coords.length - 1;
   return mergeSections(list.filter((s) => s.to > s.from));
@@ -177,7 +183,8 @@ async function computeRoute(waypoints, prefs, nogos = []) {
   const meters = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos(a.lat * rad), a.lat - b.lat) * rad * 6371000;
   nogos = nogos.filter((n) => !waypoints.some((w) => meters(n, w) < NOGO_RADIUS_M * 2));
   // profile.brf はコンテナに cycling という名前でマウントしてあり、可変の2値だけをURLで上書きする
-  const params = `profile=cycling&profile:avoid_tunnels=${+prefs.avoid_tunnels}&profile:traffic_level=${TRAFFIC[prefs.traffic]}`;
+  // processUnusedTagsは、経路の選択に使わないタグ (橋) も結果に含めさせる
+  const params = `profile=cycling&profile:avoid_tunnels=${+prefs.avoid_tunnels}&profile:traffic_level=${TRAFFIC[prefs.traffic]}&profile:processUnusedTags=1`;
   let route = await askBrouter(
     waypoints,
     params + (nogos.length ? `&nogos=${nogos.map((n) => `${n.lon},${n.lat},${NOGO_RADIUS_M}`).join("|")}` : ""),
@@ -191,6 +198,7 @@ async function computeRoute(waypoints, prefs, nogos = []) {
     nogos,
     coords: route.coords,
     road: roadSections(route.rows, route.coords),
+    structures: structureSections(route.rows, route.coords),
     stats: {
       distance_km: toKm(+route.props["track-length"]),
       ascent_m: +route.props["filtered ascend"],
@@ -275,7 +283,7 @@ function widen(w, outer, line, track, nogos) {
 // そうしたGPXを扱う必要が出たら、マップマッチングのあるエンジン (Valhallaなど) に替える
 const MATCH_STEP_M = 150;
 const MATCH_PROFILES = [
-  "profile=cycling&profile:avoid_tunnels=0&profile:traffic_level=0",
+  "profile=cycling&profile:avoid_tunnels=0&profile:traffic_level=0&profile:processUnusedTags=1",
   "profile=shortest&profile:processUnusedTags=1", // BRouterに同梱のプロファイル。すべての道を同じ重みで通る
 ];
 
@@ -368,14 +376,8 @@ function matchTrack(track) {
 // この区間に重なる分を集める。roadsがnullなら全体を不明とする
 function trackLeg(track, from, to, roads) {
   const coords = track.slice(from, to + 1);
-  let m = 0, ascent = 0, low = coords[0][2];
-  coords.forEach((c, i) => {
-    const ele = c[2];
-    if (i) m += meters(coords[i - 1], c);
-    // 10m以内の上下は計測の誤差とみなして数えない (BRouterの獲得標高と同じ扱い)
-    if (ele > low + 10) { ascent += ele - low - 10; low = ele - 10; }
-    else if (ele < low) low = ele;
-  });
+  let m = 0;
+  for (let i = 1; i < coords.length; i++) m += meters(coords[i - 1], coords[i]);
   const rows = roads ? [] : [{ m, tags: null }];
   let k = from;
   for (const seg of roads?.segs ?? []) {
@@ -388,8 +390,20 @@ function trackLeg(track, from, to, roads) {
     coords,
     imported: true,
     road: roadSections(rows, coords),
-    stats: { distance_km: m / 1000, ascent_m: coords.some((c) => c[2] === null) ? null : ascent, ...roadStats(rows) },
+    structures: structureSections(rows, coords),
+    stats: { distance_km: m / 1000, ascent_m: ascentOf(coords), ...roadStats(rows) },
   };
+}
+
+// 獲得標高。10m以内の上下は計測の誤差とみなして数えない (BRouterの獲得標高と同じ扱い)。標高のない点があればnull
+function ascentOf(coords) {
+  if (coords.some((c) => c[2] === null)) return null;
+  let ascent = 0, low = coords[0][2];
+  for (const [, , ele] of coords) {
+    if (ele > low + 10) { ascent += ele - low - 10; low = ele - 10; }
+    else if (ele < low) low = ele;
+  }
+  return ascent;
 }
 
 // 軌跡のままの区間 w→next のうち、線分hits (番号の昇順) の前後300mを計算する区間にする。その両端の軌跡上に接続点 (jointで作る) を足し、
@@ -479,7 +493,19 @@ function detourWrongWay(waypoints, nogos, track, roads) {
 // reversedは、軌跡が取り込んだ向きと逆になっているか。逆なら、一方通行を逆走する所は軌跡を使わずに計算する
 async function planRoute(waypoints, prefs, nogos, track, reversed) {
   const route = await (track ? planOnTrack(waypoints, prefs, nogos, track, reversed) : computeRoute(waypoints, prefs, nogos));
-  Object.assign(route.stats, retraced(route.coords), climbStats(route.coords));
+  // 標高を地理院の値に置き換え、獲得標高も求め直す。取得できなければBRouter (または取り込んだGPX) の標高のままにする
+  const gsi = await Promise.race([
+    gsiElevation(route.coords, route.structures),
+    new Promise((resolve) => setTimeout(resolve, GSI_TIMEOUT_MS, null)),
+  ]).catch((e) => (console.error(e), null));
+  delete route.structures;
+  if (gsi) {
+    route.coords = gsi;
+    route.stats.ascent_m = Math.round(ascentOf(gsi));
+  }
+  route.ele_source = gsi ? "gsi" : "route";
+  route.stats.elevation_source = route.ele_source;
+  Object.assign(route.stats, retraced(route.coords), climbStats(route.coords, route.ele_source));
   const along = poisAlong(route.coords);
   if (along) {
     route.pois = along.list;
@@ -488,10 +514,12 @@ async function planRoute(waypoints, prefs, nogos, track, reversed) {
   return route;
 }
 
+const GSI_TIMEOUT_MS = 20_000;
+
 // 最大勾配と上り区間 (画面の標高プロファイルと同じ求め方)。標高のないルートではnull
-function climbStats(coords) {
+function climbStats(coords, source) {
   const pts = coords.filter((c) => c[2] != null);
-  const { xs, grid, max, maxAt, climbs } = analyze(pts);
+  const { xs, grid, max, maxAt, climbs } = analyze(pts, source);
   if (!grid.length) return { max_grade_pct: null, max_grade_at_km: null, climbs: null };
   // スタートからの距離dにあたる点
   const at = (d) => {
@@ -551,10 +579,11 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
   const coords = [];
   const wpIndex = waypoints.map(() => null); // 各地点がcoordsの何番目か。計算した区間の途中の地点は分からないのでnull
   const sum = { km: 0, imported: 0, ascent: 0, tunnel: 0, unpaved: 0, busy: 0, unknown: 0 };
-  const tunnels = [], byHighway = {}, road = [];
+  const tunnels = [], byHighway = {}, road = [], structures = [];
   legs.forEach((leg, i) => {
     wpIndex[parts[i].from] = coords.length;
     for (const r of leg.road) road.push({ ...r, from: r.from + coords.length, to: r.to + coords.length });
+    for (const r of leg.structures) structures.push({ from: r.from + coords.length, to: r.to + coords.length });
     for (const c of leg.coords) coords.push(c);
     wpIndex[parts[i].to] = coords.length - 1;
     const s = leg.stats;
@@ -573,6 +602,7 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
   return {
     coords,
     road: mergeSections(road),
+    structures,
     waypoints: shown, // 接続点を足したり動かしたりした結果
     nogos,
     wpIndex: wpIndex.filter((_, i) => !hidden.has(waypoints[i])),
@@ -766,9 +796,9 @@ How routing works: a routing engine (BRouter on OpenStreetMap data) connects the
 
 plan_route also returns retraced_km, the distance ridden on road the route has already ridden in either direction, and retraced_sections, which gives where each such stretch starts (from) and ends (to) and its length. A via point that is off the natural line makes the route ride out to it and back along the same road, and then a section starts at that via point. Riders usually prefer a loop or a through route to an out-and-back, so treat retraced distance as a cost to keep down, not as something forbidden. Choose via points the route can pass through, and when a result has a retraced section longer than about 1 km, try to remove it: move that via point onto a road that carries on (over the pass and down the far side, or back along a different valley), or swap it for another climb or detour that fits into a loop. Do this even when distance and ascent already meet the request, within two or three extra plan_route calls; a result inside the 20% range with no long retraced section is better than one closer to the target that has one. Keep a retraced section when the user asked for an out-and-back or for a place with only one road in (a dead-end summit, a lookout), when the start and goal share the road next to them, or when every alternative misses the request by more, and then say in one sentence of the reply where the out-and-back is and how long.
 
-plan_route also returns max_grade_pct, the steepest grade on the whole route, with max_grade_at_km, its distance from the start, and climbs, the climbs of the route (rising at least 30 m at 3% or more on average; a dip of up to 10 m, or 15% of the height gained, does not end a climb) in riding order, each with from_km (distance from the start), length_km, gain_m, avg_grade_pct, max_grade_pct and its bottom and top coordinates. The user sees the same list beside the elevation profile, numbered from 1 in riding order, so "climb 2" (上り2) means the second entry. Use these figures for requests about how hard the climbing is (a pass that is not too steep, nothing over 8%, one long climb rather than several short ones): compare candidate passes or valleys by avg_grade_pct and max_grade_pct, and if a pass is too steep from one side, try another pass, or crossing it in the other direction when the request allows it. max_grade_pct can be higher than every climb's max_grade_pct when the steepest spot is on a rise of less than 30 m that is not listed as a climb. The grades come from a coarse elevation model smoothed over a few hundred metres, so treat them as approximate: a short ramp can be steeper than max_grade_pct, and a difference of a point or two is not meaningful. All of these are null when the route has no elevation.
+plan_route also returns max_grade_pct, the steepest grade on the whole route, with max_grade_at_km, its distance from the start, and climbs, the climbs of the route (rising at least 30 m at 3% or more on average; a dip of up to 10 m, or 15% of the height gained, does not end a climb) in riding order, each with from_km (distance from the start), length_km, gain_m, avg_grade_pct, max_grade_pct and its bottom and top coordinates. The user sees the same list beside the elevation profile, numbered from 1 in riding order, so "climb 2" (上り2) means the second entry. Use these figures for requests about how hard the climbing is (a pass that is not too steep, nothing over 8%, one long climb rather than several short ones): compare candidate passes or valleys by avg_grade_pct and max_grade_pct, and if a pass is too steep from one side, try another pass, or crossing it in the other direction when the request allows it. max_grade_pct can be higher than every climb's max_grade_pct when the steepest spot is on a rise of less than 30 m that is not listed as a climb. When elevation_source is "gsi", elevations come from the Geospatial Information Authority of Japan's 5 m elevation model and grades are averaged over about 100 m, so a ramp a few hundred metres long shows close to its real grade. Otherwise (outside Japan, or when that service is unreachable) they come from a coarse model averaged over a few hundred metres, and a short ramp can be much steeper than max_grade_pct. Either way a difference of a point or two is not meaningful. All of these are null when the route has no elevation.
 
-When <map_state> has imported_track, the user imported an existing route from a GPX file and wants to modify it, not replace it. imported_track lists sample points along it in riding order, each with "at", its index on the full track. Between two consecutive waypoints that both have "at", with the second larger, the app keeps the imported line exactly as it is; every other stretch is computed by the routing engine. So keep "at" on the waypoints that have it, and to change one part, add a waypoint with "at" just before it and one just after it (any index on the track works, not only the sampled ones), with your new via points without "at" between them. Pick these two close to the part being changed. Dropping "at" from a waypoint, or removing such a waypoint next to a changed part, recomputes the whole stretch up to the neighbouring waypoints, so do that only when the user wants it. A no-go area on the imported line is detoured by itself: the app adds the two waypoints with "at" around it. If the user has reversed the imported route with the app's reverse button, the app also recomputes by itself the stretches of the kept line that would run against a one-way street, without adding waypoints, so imported_km can be smaller than the waypoints suggest. To shorten the ride, use a start or goal with a different "at". Tunnel, unpaved, busy-road and km_by_highway figures cover the whole route: for the stretches kept from the import, the app matches the imported line to the road map and reads the road attributes from it, so the tunnels list includes tunnels on kept stretches. imported_km is the distance kept from the import, and unknown_km is the part of it that could not be matched to a road (a road missing from the map, or a recording that strays from the road), which is left out of those figures. A tunnel, unpaved section or busy road on a kept stretch stays there until that part is recomputed, whatever the preferences say, because preferences only apply to computed stretches; to take one out, recompute just that part as described above. ascent_m is null when the file has no elevation. The user never sees "at" values, so describe places by name or label in your reply, and when unknown_km is more than a small share of the route, say that the tunnel, unpaved and busy-road figures leave that distance out.
+When <map_state> has imported_track, the user imported an existing route from a GPX file and wants to modify it, not replace it. imported_track lists sample points along it in riding order, each with "at", its index on the full track. Between two consecutive waypoints that both have "at", with the second larger, the app keeps the imported line exactly as it is; every other stretch is computed by the routing engine. So keep "at" on the waypoints that have it, and to change one part, add a waypoint with "at" just before it and one just after it (any index on the track works, not only the sampled ones), with your new via points without "at" between them. Pick these two close to the part being changed. Dropping "at" from a waypoint, or removing such a waypoint next to a changed part, recomputes the whole stretch up to the neighbouring waypoints, so do that only when the user wants it. A no-go area on the imported line is detoured by itself: the app adds the two waypoints with "at" around it. If the user has reversed the imported route with the app's reverse button, the app also recomputes by itself the stretches of the kept line that would run against a one-way street, without adding waypoints, so imported_km can be smaller than the waypoints suggest. To shorten the ride, use a start or goal with a different "at". Tunnel, unpaved, busy-road and km_by_highway figures cover the whole route: for the stretches kept from the import, the app matches the imported line to the road map and reads the road attributes from it, so the tunnels list includes tunnels on kept stretches. imported_km is the distance kept from the import, and unknown_km is the part of it that could not be matched to a road (a road missing from the map, or a recording that strays from the road), which is left out of those figures. A tunnel, unpaved section or busy road on a kept stretch stays there until that part is recomputed, whatever the preferences say, because preferences only apply to computed stretches; to take one out, recompute just that part as described above. ascent_m is null when the route has no elevation. The user never sees "at" values, so describe places by name or label in your reply, and when unknown_km is more than a small share of the route, say that the tunnel, unpaved and busy-road figures leave that distance out.
 
 plan_route also returns amenities_within_300m, the number of convenience stores, roadside stations (michi-no-eki), drinking water points, toilets and train stations within 300 m of the route, and supply_gaps, the stretches of 30 km or more with no convenience store, roadside station or drinking water within 300 m of the route (the start and the goal also end a stretch), each with from_km, to_km, length_km and its from and to coordinates. The user sees the same places along the route on the map, but no warning about supply gaps, so mention a long gap in your reply when it matters for the request. For requests about where to eat, drink or rest (a convenience store on the way, water before the long climb, a station to cut the ride short), find candidates with find_features and route past them. A place within 300 m of the route counts as on the route, so add a via point only when the route does not already pass one. These figures come from OpenStreetMap, which misses some shops and most vending machines, so present a supply gap as what the map data shows, not as certain. Both fields are absent when the server has no data on these places.
 

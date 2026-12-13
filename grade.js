@@ -6,9 +6,10 @@ export const gradeClass = (g) => GRADE_STEPS.filter((s) => g >= s).length;
 
 const STEP_M = 10; // 標高を取り直す間隔
 const MAX_SAMPLES = 50_000; // 長いルートでは間隔を広げる
-// BRouterの標高は約90m間隔の標高データから取るため、山腹をつづら折りで上る道では数十mの上下が混じる。
-// 標高をSMOOTH_Mの移動平均でならし、WINDOW_Mの前後の標高差から勾配を求める
-const SMOOTH_M = 400, WINDOW_M = 200;
+// 標高をsmooth(m)の移動平均でならし、window(m)の前後の標高差から勾配を求める。幅は標高の出所で変える。
+// gsi: 地理院の5mメッシュ (gsi.js)。道の位置のずれで拾う斜面の高さの揺れをならす程度にする。
+// route: BRouterの標高 (約90m間隔の衛星標高データ) か取り込んだGPXの標高。山腹をつづら折りで上る道では数十mの上下が混じる
+export const SMOOTHING = { gsi: { smooth: 100, window: 100 }, route: { smooth: 400, window: 200 } };
 // 上り区間の条件。上り始めの最低点から最高点までを1つの区間とし、最高点からの下りが許容量を超えたら区切る。
 // 許容量は上った高さに応じて増やし、大きな上りほど途中の下りを含められるようにする
 const tolerance = (gain) => Math.max(10, gain * 0.15);
@@ -56,7 +57,7 @@ const meters = (a, b) => Math.hypot((b[1] - a[1]) * Math.cos(b[0] * RAD), b[0] -
 // coordsは [[lat, lon, ele]]。eleがnullの点は除いて渡す。返すのは
 // xs: 各点のスタートからの距離(m)、grid: 一定間隔に取り直した点 {x, ele, grade}、max: 最大の上り勾配(%)、maxAt: その位置(m)、
 // climbs: 上り区間 {from, to: スタートからの距離(m), gain: 標高差(m), avg, max: 平均・最大勾配(%)}
-export function analyze(coords) {
+export function analyze(coords, source = "route", { smooth, window } = SMOOTHING[source] ?? SMOOTHING.route) {
   let total = 0;
   const xs = coords.map((c, i) => (i ? (total += meters(coords[i - 1], c)) : 0));
   if (coords.length < 2 || total <= 0) return { xs, grid: [], max: null, maxAt: null, climbs: [] };
@@ -79,14 +80,14 @@ export function analyze(coords) {
 
   const sum = new Float64Array(last + 2);
   for (let i = 0; i <= last; i++) sum[i + 1] = sum[i] + eles[i];
-  const r = Math.round(SMOOTH_M / 2 / step);
-  const smooth = (i) => {
+  const r = Math.round(smooth / 2 / step);
+  const average = (i) => {
     const a = Math.max(0, i - r), b = Math.min(last, i + r);
     return (sum[b + 1] - sum[a]) / (b - a + 1);
   };
-  for (let i = 0; i <= last; i++) eles[i] = smooth(i); // sumは元の値から作ってあるので上書きしてよい
+  for (let i = 0; i <= last; i++) eles[i] = average(i); // sumは元の値から作ってあるので上書きしてよい
 
-  const h = Math.max(1, Math.round(WINDOW_M / 2 / step));
+  const h = Math.max(1, Math.round(window / 2 / step));
   const grid = [];
   for (let i = 0; i <= last; i++) {
     const a = Math.max(0, i - h), b = Math.min(last, i + h);
