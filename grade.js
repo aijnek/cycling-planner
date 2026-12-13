@@ -12,12 +12,12 @@ const MAX_SAMPLES = 50_000; // 長いルートでは間隔を広げる
 export const SMOOTHING = { gsi: { smooth: 100, window: 100 }, route: { smooth: 400, window: 200 } };
 // 上り区間の条件。上り始めの最低点から最高点までを1つの区間とし、最高点からの下りが許容量を超えたら区切る。
 // 許容量は上った高さに応じて増やし、大きな上りほど途中の下りを含められるようにする。
-// 途中の下りや平坦を含めたために平均勾配が足りなくなった区間は、許容量の割合を下げて分け直す
-const TOLERANCE_RATES = [0.15, 0.075, 0];
-const tolerance = (level) => (gain) => Math.max(10, gain * TOLERANCE_RATES[level]);
+// 途中の下りや平坦を含めたために平均勾配が足りなくなった区間は、いちばん大きい下りの所で2つに分けて調べ直す
+const MIN_DIP_M = 10;
+const tolerance = (gain) => Math.max(MIN_DIP_M, gain * 0.15);
 const GENTLE_PCT = 2, GENTLE_SPLIT_M = 1000; // この勾配未満が続く両端は切り落とし、途中でこの距離以上続けば区切る
 const MIN_GAIN_M = 30, MIN_AVG_PCT = 3; // 採用する区間の標高差と平均勾配
-// 許容量を下げても平均勾配が足りない区間は、緩い上りの先に急な上りがある形なので、
+// 分けられる下りがなくても平均勾配が足りない区間は、緩い上りの先に急な上りがある形なので、
 // 頂上から戻って、その先STEEP_SPAN_Mの平均勾配がSTEEP_PART_PCT以上の所までを上り区間にする
 const STEEP_PART_PCT = 3, STEEP_SPAN_M = 500;
 
@@ -103,8 +103,8 @@ export function analyze(coords, source = "route", { smooth, window } = SMOOTHING
   }
 
   const climbs = [];
-  const collect = (lo, hi, level) => {
-    for (const [s0, p0] of candidates(grid, lo, hi, tolerance(level))) {
+  const collect = (lo, hi) => {
+    for (const [s0, p0] of candidates(grid, lo, hi, tolerance)) {
       for (let [from, to] of splitGentle(grid, s0, p0)) {
         // 両端の緩い部分を切り落とし、平均勾配が薄まらないようにする
         while (from < to && grid[from].grade < GENTLE_PCT) from++;
@@ -113,8 +113,15 @@ export function analyze(coords, source = "route", { smooth, window } = SMOOTHING
         const gain = grid[to].ele - grid[from].ele;
         if (length <= 0 || gain < MIN_GAIN_M) continue;
         if ((gain / length) * 100 < MIN_AVG_PCT) {
-          if (level + 1 < TOLERANCE_RATES.length) {
-            collect(from, to, level + 1);
+          // いちばん大きい下り (頂上m、その後の最低点v) を探す
+          let m = from, top = from, v = -1, dip = 0;
+          for (let i = from + 1; i <= to; i++) {
+            if (grid[i].ele > grid[top].ele) top = i;
+            else if (grid[top].ele - grid[i].ele > dip) [m, v, dip] = [top, i, grid[top].ele - grid[i].ele];
+          }
+          if (dip >= MIN_DIP_M) {
+            collect(from, m);
+            collect(v, to);
             continue;
           }
           const span = Math.max(1, Math.round(STEEP_SPAN_M / step));
@@ -127,7 +134,7 @@ export function analyze(coords, source = "route", { smooth, window } = SMOOTHING
           while (k < to && grid[k].grade < STEEP_PART_PCT) k++;
           const rise = grid[to].ele - grid[k].ele;
           if (rise < MIN_GAIN_M || (rise / (grid[to].x - grid[k].x)) * 100 < MIN_AVG_PCT) continue;
-          collect(from, k, level); // 手前の緩い部分にも別の上りがあれば拾う
+          collect(from, k); // 手前の緩い部分にも別の上りがあれば拾う
           from = k;
         }
         let max = -Infinity;
@@ -137,7 +144,7 @@ export function analyze(coords, source = "route", { smooth, window } = SMOOTHING
       }
     }
   };
-  collect(0, grid.length - 1, 0);
+  collect(0, grid.length - 1);
   climbs.sort((a, b) => a.from - b.from);
 
   // 最大勾配はルート全体から取る。上り区間に入らない短い坂のこともあるので、位置も返す
