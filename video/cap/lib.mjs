@@ -62,7 +62,7 @@ async function osmTile(url) {
   return fs.readFileSync(key + '.png');
 }
 
-export async function open({ w = 1440, h = 810, dsf = 8 / 3, url = '/', html = (s) => s, api = null, init = null }) {
+export async function open({ w = 1440, h = 810, dsf = 8 / 3, url = '/', html = (s) => s, js = {}, api = null, init = null }) {
   const browser = await puppeteer.launch({
     executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless: true, userDataDir: path.join(here, '.profile-' + (process.env.PROF || 'a')), protocolTimeout: 600000,
@@ -76,7 +76,7 @@ export async function open({ w = 1440, h = 810, dsf = 8 / 3, url = '/', html = (
   await page.evaluateOnNewDocument(CLOCK);
   if (init) await page.evaluateOnNewDocument(init.fn, init.arg);
   const cdp = await page.createCDPSession();
-  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://tile.openstreetmap.org/*' }, { urlPattern: ORIGIN + url, resourceType: 'Document' }, ...(api ? [{ urlPattern: ORIGIN + '/api/*' }] : [])] });
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://tile.openstreetmap.org/*' }, { urlPattern: ORIGIN + url, resourceType: 'Document' }, ...Object.keys(js).map((k) => ({ urlPattern: ORIGIN + k })), ...(api ? [{ urlPattern: ORIGIN + '/api/*' }] : [])] });
   cdp.on('Fetch.requestPaused', async ({ requestId, request }) => {
     const ok = (body, type) => cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Access-Control-Allow-Origin', value: '*' }], body: Buffer.from(body).toString('base64') });
     try {
@@ -85,8 +85,8 @@ export async function open({ w = 1440, h = 810, dsf = 8 / 3, url = '/', html = (
         const j = await api(new URL(request.url).pathname, request.postData && JSON.parse(request.postData), page);
         return j ? await ok(j, 'application/json') : await cdp.send('Fetch.continueRequest', { requestId });
       }
-      const r = await fetch(request.url);
-      return await ok(html(await r.text()), 'text/html; charset=utf-8');
+      const r = await fetch(request.url), mod = js[new URL(request.url).pathname]; // js: 撮影用に書き換えるスクリプト { パス: 書き換える関数 }
+      return mod ? await ok(mod(await r.text()), 'text/javascript; charset=utf-8') : await ok(html(await r.text()), 'text/html; charset=utf-8');
     } catch (e) { console.log('[fetch]', e.message); cdp.send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => {}); }
   });
   await page.goto(ORIGIN + url, { waitUntil: 'load' });

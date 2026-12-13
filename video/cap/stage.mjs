@@ -12,8 +12,16 @@ export async function stage(name, opt) {
   const { page, cdp, shot } = s;
   const meta = { fps: FPS, w: opt.w ?? 1440, h: opt.h ?? 810, frames: [], marks: {}, data: {} };
   let cur = { x: 700, y: 900, down: false }, n = 0;
-  const mouse = (type, extra = {}) => cdp.send('Input.dispatchMouseEvent', { type, x: cur.x, y: cur.y, button: cur.down || type !== 'mouseMoved' ? 'left' : 'none', buttons: cur.down ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1, ...extra });
-  const ready = opt.ready ?? (() => !window.__busy && !document.querySelector('img.leaflet-tile:not(.leaflet-tile-loaded)'));
+  const mouse = (type, extra = {}) => cdp.send('Input.dispatchMouseEvent', { type, x: cur.x, y: cur.y, button: cur.down || type !== 'mouseMoved' ? cur.btn ?? 'left' : 'none', buttons: cur.down ? (cur.btn === 'right' ? 2 : 1) : 0, clickCount: type === 'mouseMoved' ? 0 : 1, ...extra });
+  // 1コマ撮る前に待つ条件。立体表示 (MAP3D で window.__map3 に出した地図) は、読み込みと地形・写真のタイルがそろうまで待つ
+  const ready = opt.ready ?? (() => {
+    if (window.__busy || document.querySelector('img.leaflet-tile:not(.leaflet-tile-loaded)')) return false;
+    const want = document.querySelector('.leaflet-control-layers-overlays input')?.checked;
+    if (want != null && want !== document.body.classList.contains('in3d')) return false;
+    if (!want || !window.__map3) return true;
+    __map3.redraw();
+    return __map3.loaded() && __map3.areTilesLoaded();
+  });
   const frame = async (k = 1) => {
     for (let i = 0; i < k; i++) {
       await page.evaluate((ms) => __clock.step(ms), 1000 / FPS);
@@ -42,9 +50,17 @@ export async function stage(name, opt) {
         await mouse('mouseMoved'); await frame();
       }
     },
-    down: async () => { cur = { ...cur, down: true }; await mouse('mousePressed', { buttons: 1 }); },
-    up: async () => { cur = { ...cur, down: false }; await mouse('mouseReleased', { buttons: 0 }); },
+    // btn を 'right' にすると右ボタンで押す (立体表示の向きを変えるドラッグ)
+    down: async (btn = 'left') => { cur = { ...cur, down: true, btn }; await mouse('mousePressed'); },
+    up: async () => { cur = { ...cur, down: false }; await mouse('mouseReleased'); cur = { ...cur, btn: 'left' }; },
     click: async (hold = 5) => { meta.marks['click' + Object.keys(meta.marks).filter((k) => k.startsWith('click')).length] = n; await S.down(); await frame(hold); await S.up(); },
+    // ダブルクリック。アプリは2回のクリックの間隔を実際の時刻で測るので、間にコマを挟まない。編集で2回の印を出せるよう、時刻は5コマずらして残す
+    dblclick: async () => {
+      const k = Object.keys(meta.marks).filter((m) => m.startsWith('click')).length;
+      meta.marks['click' + k] = n; meta.marks['click' + (k + 1)] = n + 5;
+      for (const c of [1, 2]) { cur = { ...cur, down: true }; await mouse('mousePressed', { clickCount: c }); cur = { ...cur, down: false }; await mouse('mouseReleased', { clickCount: c }); }
+      await frame(6);
+    },
     box: (sel) => page.evaluate((q) => { const b = document.querySelector(q).getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, cx: b.x + b.width / 2, cy: b.y + b.height / 2 }; }, sel),
     type: async (text, sec) => {
       const k = Math.round(sec * FPS), c = [...text]; let done = 0;
@@ -57,7 +73,9 @@ export async function stage(name, opt) {
 
 // アプリの通信。経路計算は実際のサーバーに問い合わせ、答えを渡す時刻だけを台本の時計に合わせる。
 // AIの応答は data/ に録っておいた実際のやりとりを、待ち時間を縮めて流す
-export const API = ({ routeMs, chat }) => {
+// ls は収録の前に入れておく localStorage の値 (前の収録で残った値で画面が変わらないようにする)
+export const API = ({ routeMs, loopMs = 0, chat, ls = {} }) => {
+  for (const [k, v] of Object.entries({ 'cycling-planner-sizes': '{}', 'cycling-planner-loop': '{}', 'cycling-planner-export-format': 'gpx', 'cycling-planner-pois': 'on', ...ls })) localStorage.setItem(k, v);
   const real = window.fetch.bind(window);
   const later = (ms) => new Promise((r) => setTimeout(r, ms));
   window.fetch = async (url, o) => {
@@ -68,14 +86,21 @@ export const API = ({ routeMs, chat }) => {
     }
     window.__busy = (window.__busy || 0) + 1; // サーバーの答えを待つ間は、台本の時計を止める
     let r; try { r = await real(url, o); if (u.includes('/api/')) r = new Response(await r.text(), { status: r.status }); } finally { window.__busy--; }
-    if (u.endsWith('/api/route')) { const t = await r.text(); await later(routeMs); return new Response(t, { status: r.status }); }
+    if (u.endsWith('/api/route') || u.endsWith('/api/loops')) { const t = await r.text(); await later(u.endsWith('/api/route') ? routeMs : loopMs); return new Response(t, { status: r.status }); }
     return r;
   };
 };
 // 撮影用に、地図と状態をwindowから読めるようにする。画面の見た目は変えない
 export const EXPOSE = (view) => (s) => {
   s = s.replace('const street =', 'window.__map = map;\nconst street =').replace('function setPoints(', 'window.__state = () => ({ route, track, nogos, vias, start, goal });\nfunction setPoints(');
+  s = s.replace('\nrestoreWork();', '\nkeepReady = true;'); // 前の収録で残った作業中のルートを戻さない
   return view ? s.replace('.setView([35.72, 139.25], 11)', `.setView([${view[0]}, ${view[1]}], ${view[2]})`) : s;
 };
+// 立体表示の地図を window.__map3 から読めるようにする。画面の見た目は変えない
+export const MAP3D = { '/map3d.js': (s) => {
+  const t = s.replace('const map = new maplibregl.Map({', 'const map = window.__map3 = new maplibregl.Map({');
+  if (t === s) throw new Error('map3d.js を書き換えられません');
+  return t;
+} };
 // ルートの線の、画面上の位置
 export const SCREEN_LINE = () => { const b = document.getElementById('map').getBoundingClientRect(); return __state().route.coords.map((c) => { const p = __map.latLngToContainerPoint([c[0], c[1]]); return [+(p.x + b.x).toFixed(1), +(p.y + b.y).toFixed(1)]; }); };
