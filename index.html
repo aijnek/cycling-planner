@@ -585,7 +585,7 @@ function draw() {
       movePoint(e, { lat: q.lat, lon: q.lng });
     });
     // スタートの印からは、周回ルートも作れる
-    m.bindPopup(() => menu([...(e.p === start ? [["周回ルートを作る", openLoopDialog]] : []), ["この地点を削除", () => { checkpoint(); e.remove(); reroute(); }]]));
+    m.bindPopup(() => menu([...(e.p === start ? [["周回ルートを作る", openLoopDialog]] : []), ["この地点を削除", () => removePoint(e)]]));
   }
   layoutEnds();
   nogos.forEach((p, i) => {
@@ -718,7 +718,7 @@ function drawWps() {
       if (name !== (e.p.name ?? "")) renamePoint(e, name);
       drawWps(); // 入力中に見送った作り直しをここで行う
     };
-    li.querySelector("button").onclick = () => { checkpoint(); e.remove(); reroute(); };
+    li.querySelector("button").onclick = () => removePoint(e);
     return li;
   }), ...(goal ? [] : [slot("goal", "G", "ゴール")]));
 }
@@ -1029,6 +1029,7 @@ function bendTrack(pts, i, p, at, snap) {
 // 地点eをqへ動かす
 function movePoint(e, q) {
   checkpoint();
+  if (e.cls !== "via") clearChat();
   if (e.p.at != null && start && goal) {
     const pts = [start, ...vias, goal];
     // 軌跡に沿って動かせるように、線の近く (12px) で離したら軌跡上に置く
@@ -1037,6 +1038,13 @@ function movePoint(e, q) {
   } else {
     e.move(q);
   }
+  reroute();
+}
+
+function removePoint(e) {
+  checkpoint();
+  if (e.cls !== "via") clearChat();
+  e.remove();
   reroute();
 }
 
@@ -1125,6 +1133,7 @@ function setEnd(cls, p) {
   const e = entries().find((x) => x.cls === cls);
   if (e) return movePoint(e, p);
   checkpoint();
+  clearChat();
   if (cls === "start") start = p;
   else goal = p;
   reroute();
@@ -1235,6 +1244,7 @@ $("reverse").onclick = () => {
 
 $("clear").onclick = () => {
   checkpoint();
+  clearChat();
   start = goal = null;
   vias = [];
   pins = [];
@@ -1304,6 +1314,7 @@ const shownLoops = () => (!routePending && loops?.some((c) => c.route === route)
 function showLoop(c) {
   if (busy || c.route === route) return;
   checkpoint();
+  clearChat();
   routeSeq++; // 計算中の結果で上書きされないようにする
   routePending = false;
   setPoints(c.waypoints);
@@ -1528,6 +1539,7 @@ $("gpxfile").onchange = async (e) => {
   try {
     const gpx = readGpx(await file.text());
     checkpoint();
+    clearChat();
     routeName = gpx.name;
     map.fitBounds(gpx.pts.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
     loadTrack(gpx);
@@ -1669,6 +1681,13 @@ function bubble(cls, text) {
   $("log").append(el);
   $("log").scrollTop = $("log").scrollHeight;
   return el;
+}
+
+// AIとのやりとりを消す。スタートやゴールを変えたり、ルートを作り直したりしたあとは、
+// 前のルートについてのやりとりが合わなくなるため。元に戻すでAIのルートに戻っても、やりとりは戻さない
+function clearChat() {
+  history = [];
+  $("log").replaceChildren();
 }
 
 async function send() {
