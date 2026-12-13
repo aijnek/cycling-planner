@@ -155,13 +155,11 @@
   #loops tbody tr:hover { background: var(--bg); }
   #loops tbody tr[aria-current=true] { background: var(--primary-soft); color: var(--text-strong); font-weight: 500; }
   .loop-line { cursor: pointer; }
-  /* マイルートの画面。いまのルートを足す欄と、残してあるルートの一覧 */
-  #mydlg { width: min(520px, calc(100vw - 32px)); }
-  #myform[hidden] { display: none; }
-  #myform div { display: flex; gap: 6px; }
-  #myform input { flex: 1; min-width: 0; }
-  #myform button { font-size: 14px; }
-  #mylist { max-height: 45vh; margin-bottom: 12px; overflow-y: auto; }
+  /* ルートを開く画面。マイルートの一覧と、GPXファイルを選ぶボタン */
+  #opendlg { width: min(520px, calc(100vw - 32px)); }
+  #opendlg h3 { margin: 0 0 4px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+  #opengpx { margin-right: auto; }
+  #mylist { max-height: 45vh; margin-bottom: 14px; overflow-y: auto; }
   #mylist table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   #mylist th { position: sticky; top: 0; padding: 0 6px; background: var(--canvas); color: var(--muted); font-size: 11.5px; font-weight: 400; text-align: right; }
   #mylist td { padding: 4px 6px; border-top: 1px solid var(--line); text-align: right; }
@@ -173,7 +171,7 @@
   #mylist tbody tr:hover { background: var(--bg); }
   #mylist button.x { min-width: 40px; padding: 1px 6px; background: none; }
   #mylist button.sure { background: var(--danger-soft); color: var(--danger); font-size: 12.5px; line-height: inherit; }
-  #mymsg { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
+  #mymsg { margin: 0 0 14px; color: var(--muted); }
   #mymsg:empty { display: none; }
   #mymsg.err { color: var(--danger); }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
@@ -239,10 +237,7 @@
   <div id="top">
     <section class="row" style="justify-content: space-between">
       <h1>Cycling Route Planner</h1>
-      <div class="row" style="gap: 6px">
-        <button id="myroutes" aria-haspopup="dialog">マイルート</button>
-        <button id="import">GPXを取り込む</button>
-      </div>
+      <button id="import" aria-haspopup="dialog">開く</button>
       <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
     </section>
     <section id="loops" hidden>
@@ -336,11 +331,13 @@
       <input id="exportname" type="text" maxlength="80" autocomplete="off">
     </label>
     <fieldset>
-      <legend>形式</legend>
+      <legend>書き出し先</legend>
       <label class="format"><input type="radio" name="format" value="gpx">
         <span><b>GPX</b>多くの地図アプリやサービスで読み込めます</span></label>
       <label class="format"><input type="radio" name="format" value="fit">
         <span><b>FIT</b>Garminなどのサイクルコンピューター向けです。曲がり角ごとの案内が入ります</span></label>
+      <label class="format"><input type="radio" name="format" value="my">
+        <span><b>マイルートに追加</b>このブラウザの中に残り、「開く」の一覧から開けます</span></label>
     </fieldset>
     <div class="row buttons">
       <button type="button" id="exportcancel">キャンセル</button>
@@ -349,15 +346,9 @@
   </form>
 </dialog>
 
-<dialog id="mydlg" aria-labelledby="mytitle">
-  <h2 id="mytitle">マイルート</h2>
-  <form id="myform" class="field">
-    <label for="myname">いまのルートを追加</label>
-    <div>
-      <input id="myname" type="text" maxlength="80" autocomplete="off" required>
-      <button id="myadd" class="primary">追加</button>
-    </div>
-  </form>
+<dialog id="opendlg" aria-labelledby="opentitle">
+  <h2 id="opentitle">ルートを開く</h2>
+  <h3>マイルート</h3>
   <p id="mymsg" role="status"></p>
   <div id="mylist">
     <table>
@@ -365,9 +356,9 @@
       <tbody id="myrows"></tbody>
     </table>
   </div>
-  <p class="hint" style="margin-bottom: 14px">ルートはこのブラウザの中に残ります。ほかの端末で使うときはGPXで書き出して取り込んでください。</p>
   <div class="row buttons">
-    <button type="button" id="myclose" autofocus>閉じる</button> <!-- 開いたときに名前の欄へフォーカスを移さない。タッチ端末でキーボードが出て一覧が隠れるため -->
+    <button type="button" id="opengpx">GPXファイルから</button>
+    <button type="button" id="openclose" autofocus>閉じる</button>
   </div>
 </dialog>
 
@@ -1715,7 +1706,6 @@ async function namePlaces(points) {
   }
 }
 
-$("import").onclick = () => $("gpxfile").click();
 
 // 点の列ptsを新しい軌跡にして、変更がまだない状態にする。savedは途中の地点 {lat, lon, name?}
 function loadTrack({ pts, sparse = false, endNames, vias: saved }, note) {
@@ -1801,16 +1791,26 @@ $("base").onclick = () => {
 
 const EXPORT_FORMAT_KEY = "cycling-planner-export-format";
 
-// 書き出す画面を開く。形式は前回選んだものを選んでおく
-$("export").onclick = () => {
+// 書き出す画面を開く。書き出し先 (GPX、FIT、マイルート) は前回選んだものを選んでおく
+$("export").onclick = async () => {
   $("exportname").value = routeName || defaultRouteName();
   let format = "gpx";
-  try { format = localStorage.getItem(EXPORT_FORMAT_KEY) === "fit" ? "fit" : "gpx"; } catch {}
+  try { format = ["fit", "my"].find((f) => f === localStorage.getItem(EXPORT_FORMAT_KEY)) ?? "gpx"; } catch {}
   $("exportform").format.value = format;
+  syncExport();
   $("exportdlg").showModal();
   $("exportname").select();
+  await loadMyRoutes().catch(() => {}); // 読めなければ、追加するときに知らせる
+  syncExport();
 };
 $("exportcancel").onclick = () => $("exportdlg").close();
+
+// マイルートに同じ名前のルートがあれば、足す代わりに置き換える
+function syncExport() {
+  const my = $("exportform").format.value === "my";
+  $("exportok").textContent = !my ? "書き出す" : myNames.has($("exportname").value.trim()) ? "置き換える" : "追加";
+}
+$("exportform").oninput = syncExport;
 
 $("exportform").onsubmit = (e) => {
   e.preventDefault();
@@ -1819,6 +1819,7 @@ $("exportform").onsubmit = (e) => {
   try { localStorage.setItem(EXPORT_FORMAT_KEY, format); } catch {}
   const fallback = defaultRouteName();
   const name = $("exportname").value.trim().slice(0, 80) || fallback;
+  if (format === "my") return addMyRoute(name);
   // 日付と距離から付けた名前は古くなるので覚えない
   nameRoute(name === fallback ? "" : name);
   if (format === "fit") exportFit(name);
@@ -1903,7 +1904,7 @@ async function exportFit(name) {
 // ---- ブラウザに残すルート ----
 
 // ルートはブラウザの中 (store.js) にだけ置き、サーバーには送らない。
-// 作業中のルートは変えるたびに残し、開き直したときに戻す。マイルートには名前を付けて並べ、あとから開ける
+// 作業中のルートは変えるたびに残し、開き直したときに戻す。マイルートには「書き出し」から名前を付けて足し、「開く」の一覧から開く
 const store = import("/store.js");
 const KEPT_V = 1; // 残すルートの形式。サーバーが返すルートの形を変えたら上げる。番号の違うルートは開くときに計算し直す
 let keepReady = false, keepTimer = 0;
@@ -1935,31 +1936,48 @@ async function restoreWork() {
 }
 
 const myNames = new Set(); // マイルートにあるルート名
+const MY_ERROR = "このブラウザではルートを残せません。";
 
-// いまのルートの名前がマイルートにあれば、足す代わりに置き換える
-const syncMyAdd = () => ($("myadd").textContent = myNames.has($("myname").value.trim()) ? "置き換える" : "追加");
-$("myname").oninput = syncMyAdd;
+// マイルートの一覧に出す内容を、更新日の新しい順に読む
+async function loadMyRoutes() {
+  const list = await (await store).listRoutes();
+  myNames.clear();
+  for (const r of list) myNames.add(r.name);
+  return list.sort((a, b) => b.updated - a.updated);
+}
+
+// いまのルートをマイルートに足す。同じ名前のルートは置き換える。AIに伝える地点のマークは入れない
+async function addMyRoute(name) {
+  const replaced = myNames.has(name);
+  const entry = { name, updated: Date.now(), distance_km: route.stats.distance_km, ascent_m: route.stats.ascent_m ?? null };
+  const body = { v: KEPT_V, ...snapshot(), pins: [], routeName: name };
+  nameRoute(name);
+  try {
+    await (await store).putRoute(entry, body);
+  } catch {
+    return setStatus(MY_ERROR, true);
+  }
+  setStatus(replaced ? `マイルートの「${name}」を置き換えました` : `マイルートに「${name}」を追加しました`);
+}
+
+// ---- ルートを開く ----
 
 function myMessage(text, isError = false) {
   $("mymsg").textContent = text;
   $("mymsg").className = isError ? "err" : "";
 }
-const MY_ERROR = "このブラウザではルートを残せません。";
 
 async function drawMyRoutes() {
   let list;
   try {
-    list = await (await store).listRoutes();
+    list = await loadMyRoutes();
   } catch {
-    $("myform").hidden = $("mylist").hidden = true;
+    $("mylist").hidden = true;
     return myMessage(MY_ERROR, true);
   }
-  myNames.clear();
-  for (const r of list) myNames.add(r.name);
-  syncMyAdd();
   $("mylist").hidden = !list.length;
-  myMessage(list.length ? "" : "まだルートがありません。");
-  $("myrows").replaceChildren(...list.sort((a, b) => b.updated - a.updated).map((r) => {
+  myMessage(list.length ? "" : "まだありません。「書き出し」から追加できます。");
+  $("myrows").replaceChildren(...list.map((r) => {
     const tr = document.createElement("tr");
     tr.tabIndex = 0;
     tr.title = "クリックで開く";
@@ -1992,34 +2010,17 @@ async function drawMyRoutes() {
   }));
 }
 
-$("myroutes").onclick = () => {
-  // 足せるのは、ルートができているときだけ
-  $("myform").hidden = !route;
+// 開く画面には、マイルートの一覧と、GPXファイルを選ぶボタンを並べる
+$("import").onclick = () => {
   $("mylist").hidden = true;
   myMessage("");
-  if (route) $("myname").value = routeName || defaultRouteName();
   drawMyRoutes();
-  $("mydlg").showModal();
+  $("opendlg").showModal();
 };
-$("myclose").onclick = () => $("mydlg").close();
-
-// いまのルートをマイルートに足す。AIに伝える地点のマークは入れない
-$("myform").onsubmit = async (e) => {
-  e.preventDefault();
-  const name = $("myname").value.trim().slice(0, 80);
-  if (!name || !route) return;
-  const replaced = myNames.has(name);
-  try {
-    await (await store).putRoute(
-      { name, updated: Date.now(), distance_km: route.stats.distance_km, ascent_m: route.stats.ascent_m ?? null },
-      { v: KEPT_V, ...snapshot(), pins: [], routeName: name },
-    );
-  } catch {
-    return myMessage(MY_ERROR, true);
-  }
-  nameRoute(name);
-  $("mydlg").close();
-  setStatus(replaced ? `マイルートの「${name}」を置き換えました` : `マイルートに「${name}」を追加しました`);
+$("openclose").onclick = () => $("opendlg").close();
+$("opengpx").onclick = () => {
+  $("opendlg").close();
+  $("gpxfile").click();
 };
 
 // マイルートのルートを開く。いまのルートは、元に戻すで戻せる
@@ -2027,7 +2028,7 @@ async function openMyRoute(name) {
   let s;
   try { s = await (await store).getRoute(name); } catch {}
   if (!s) return myMessage("ルートを開けませんでした。", true);
-  $("mydlg").close();
+  $("opendlg").close();
   checkpoint();
   clearChat();
   openKept(s);
