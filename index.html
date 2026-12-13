@@ -464,6 +464,8 @@ function fineZoom(fn) {
 }
 // ルート全体が収まる位置とズームにする。ボタンはズームボタンのすぐ下に置く
 const fitRoute = () => fitTo(route.coords);
+// ルート全体がいまの2Dの地図に入っているか
+const routeInView = () => map.getBounds().contains(L.latLngBounds(route.coords.map(([lat, lon]) => [lat, lon])));
 const fitControl = L.control({ position: "topleft" });
 fitControl.onAdd = () => {
   const el = L.DomUtil.create("div", "leaflet-bar");
@@ -758,7 +760,10 @@ function draw() {
       // 横にずらして描いたマーカーは、見えている円の中心を新しい位置にする
       const [ax, ay] = m.options.icon.options.iconAnchor;
       const q = map.layerPointToLatLng(map.latLngToLayerPoint(m.getLatLng()).add([13 - ax, 13 - ay]));
-      movePoint(e, { lat: q.lat, lon: q.lng });
+      // スタートとゴールの印を動かしたときは、全体が見えていたルートが地図からはみ出したときだけ合わせ直す。
+      // 拡大して位置を直しているときは地図を動かさない。経由地では動かさない
+      const whole = e.cls !== "via" && (!route || routeInView());
+      movePoint(e, { lat: q.lat, lon: q.lng }, () => whole && !routeInView() && fitRoute());
     });
     // スタートの印からは、周回ルートも作れる
     if (edit) m.bindPopup(() => menu([...(e.p === start ? [["周回ルートを作る", openLoopDialog]] : []), ["この地点を削除", () => removePoint(e)]]));
@@ -1131,8 +1136,8 @@ function setStatus(text, isError = false) {
 
 // ---- ルート編集 ----
 
-// noteは計算が終わったときに地図の上に出す文
-async function reroute(note = "") {
+// noteは計算が終わったときに地図の上に出す文。thenは新しいルートを表示したあとに呼ぶ関数
+async function reroute(note = "", then) {
   const seq = ++routeSeq;
   routePending = Boolean(start && goal);
   if (!routePending) {
@@ -1163,6 +1168,7 @@ async function reroute(note = "") {
   }
   routePending = false;
   draw();
+  if (route) then?.();
 }
 
 // ルート上でpに最も近い点の番号
@@ -1209,8 +1215,8 @@ function bendTrack(pts, i, p, at, snap) {
   return pts.toSpliced(i, 1, ...before, p, ...after);
 }
 
-// 地点eをqへ動かす
-function movePoint(e, q) {
+// 地点eをqへ動かす。thenは新しいルートを表示したあとに呼ぶ関数
+function movePoint(e, q, then) {
   checkpoint();
   if (e.cls !== "via") clearChat();
   if (e.p.at != null && start && goal) {
@@ -1221,7 +1227,7 @@ function movePoint(e, q) {
   } else {
     e.move(q);
   }
-  reroute();
+  reroute("", then);
 }
 
 function removePoint(e) {
@@ -1312,14 +1318,15 @@ function startRouteDrag(e) {
   }, { once: true });
 }
 
+// スタートかゴールをpに置く。離れた場所に置くこともあるので、計算が終わったらルート全体が入るように地図を合わせる
 function setEnd(cls, p) {
   const e = entries().find((x) => x.cls === cls);
-  if (e) return movePoint(e, p);
+  if (e) return movePoint(e, p, fitRoute);
   checkpoint();
   clearChat();
   if (cls === "start") start = p;
   else goal = p;
-  reroute();
+  reroute("", fitRoute);
 }
 
 // 地点の使い道の一覧 [マーカーの種類, マーカーの文字, 説明, 実行]。地図のメニューと検索結果のボタンの両方に使う
