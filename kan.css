@@ -1,0 +1,165 @@
+/* KAN design system のデザイントークン。アプリ (index.html, flyover.html) と landing page (site/) の両方から読み込む。
+ * 色や文字、余白を変えるときはこのファイルだけを直す。値は Claude Design で作った KAN の tokens/ から写したもの。
+ * フォントは各HTMLで Google Fonts から読み込む (Spectral, IBM Plex Sans, IBM Plex Mono, Noto Serif JP, Noto Sans JP)。 */
+:root {
+  /* 紙のような温かみのある白から黒まで */
+  --stone-50: #F8F6F1;
+  --stone-100: #F1EEE6;
+  --stone-150: #EAE6DB;
+  --stone-200: #E2DDD0;
+  --stone-300: #D0C9B9;
+  --stone-400: #ABA391;
+  --stone-500: #847C6C;
+  --stone-600: #645D4F;
+  --stone-700: #494337;
+  --stone-800: #2E2A22;
+  --stone-900: #1B1812;
+  --stone-950: #110F0A;
+
+  /* 基調色。万年筆のインクのような落ち着いた青 */
+  --slate-50: #EEF2F5;
+  --slate-100: #DBE3EA;
+  --slate-200: #B7C7D3;
+  --slate-300: #8AA3B6;
+  --slate-400: #5C7B93;
+  --slate-500: #3E5E78;
+  --slate-600: #2F4A63;
+  --slate-700: #283D52;
+  --slate-800: #213140;
+  --slate-900: #19262F;
+
+  /* 強調色。少しだけ使う */
+  --clay-50: #F6EEE9;
+  --clay-100: #ECD9CD;
+  --clay-300: #D2A88E;
+  --clay-400: #C18A6E;
+  --clay-500: #A8674C;
+  --clay-600: #8C5239;
+
+  --sage-100: #DCE7DD;
+  --sage-500: #4E7A5B;
+  --sage-600: #3D6149;
+  --ochre-100: #F0E4C8;
+  --ochre-500: #B5863E;
+  --ochre-600: #8F6A30;
+  --brick-100: #F1D8D3;
+  --brick-500: #A6443A;
+  --brick-600: #87362E;
+
+  /* 役割ごとの色 */
+  --canvas: var(--stone-50);
+  --surface: #FFFFFF;
+  --surface-sunken: var(--stone-100);
+  --surface-hover: var(--stone-100);
+  --overlay-scrim: rgba(27, 24, 18, 0.42);
+
+  --text-strong: var(--stone-900);
+  --text-body: var(--stone-800);
+  --text-muted: var(--stone-600);
+  --text-faint: var(--stone-500);
+  --text-link: var(--slate-600);
+
+  --border: var(--stone-200);
+  --border-strong: var(--stone-300);
+  --border-faint: var(--stone-150);
+  --ring: var(--slate-400);
+
+  --primary: var(--slate-600);
+  --primary-hover: var(--slate-700);
+  --primary-active: var(--slate-800);
+  --primary-soft: var(--slate-50);
+  --primary-soft-border: var(--slate-100);
+  --on-primary: #FFFFFF;
+
+  --accent: var(--clay-500);
+  --accent-hover: var(--clay-600);
+  --accent-soft: var(--clay-50);
+
+  --success: var(--sage-600);
+  --success-soft: var(--sage-100);
+  --warning: var(--ochre-600);
+  --warning-soft: var(--ochre-100);
+  --danger: var(--brick-500);
+  --danger-hover: var(--brick-600);
+  --danger-soft: var(--brick-100);
+
+  /* 文字 */
+  --font-display: "Spectral", "Noto Serif JP", Georgia, serif;
+  --font-body: "IBM Plex Sans", "Noto Sans JP", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --text-xs: 0.75rem;   /* 12 */
+  --text-sm: 0.875rem;  /* 14 */
+  --text-base: 1rem;    /* 16 */
+  --text-md: 1.125rem;  /* 18 */
+  --text-lg: 1.375rem;  /* 22 */
+  --text-xl: 1.75rem;   /* 28 */
+  --text-2xl: 2.25rem;  /* 36 */
+  --text-3xl: 3rem;     /* 48 */
+  --text-4xl: 4rem;     /* 64 */
+
+  --leading-tight: 1.1;
+  --leading-snug: 1.25;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
+
+  --tracking-tight: -0.02em;
+  --tracking-snug: -0.01em;
+  --tracking-wide: 0.04em;
+  --tracking-caps: 0.12em;
+
+  /* 余白は4pxの倍数 */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+  --space-24: 6rem;
+  --space-32: 8rem;
+
+  /* 角の丸み */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+  --radius-card: 10px;
+
+  --measure: 68ch;
+  --control-height-sm: 32px;
+  --control-height-md: 40px;
+  --control-height-lg: 48px;
+
+  /* 影は薄く、少し温かみのある色にする */
+  --shadow-xs: 0 1px 2px rgba(30 27 18 / 0.06);
+  --shadow-sm: 0 1px 2px rgba(30 27 18 / 0.05), 0 2px 6px rgba(30 27 18 / 0.05);
+  --shadow-md: 0 2px 4px rgba(30 27 18 / 0.04), 0 6px 16px rgba(30 27 18 / 0.07);
+  --shadow-lg: 0 4px 8px rgba(30 27 18 / 0.05), 0 16px 36px rgba(30 27 18 / 0.10);
+  --shadow-xl: 0 8px 16px rgba(30 27 18 / 0.06), 0 28px 60px rgba(30 27 18 / 0.14);
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--ring);
+
+  /* 動き。跳ねない落ち着いた動き */
+  --duration-fast: 140ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-colors: color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+
+/* 地図の印の色。landing page の図にも同じ色を使う */
+:root {
+  --map-start: #1a7f37;
+  --map-goal: #cf222e;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --duration-fast: 0ms; --duration-base: 0ms; --duration-slow: 0ms; }
+}
