@@ -61,6 +61,10 @@
   /* 道路の種類の色の凡例。地図の右下に出す */
   .roadlegend { padding: 3px 8px; border-radius: var(--radius-sm); background: #fffffff0; box-shadow: var(--shadow-md); font-size: 11.5px; line-height: 1.7; }
   .roadlegend i { display: inline-block; width: 18px; margin-right: 5px; border-top-width: 4px; vertical-align: middle; }
+  /* 補給・休憩地点の印を出すかどうかの切り替え。道路の種類の下に線で区切って置く */
+  .roadlegend label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .roadlegend div + label { margin-top: 3px; padding-top: 2px; border-top: 1px solid var(--line); }
+  .roadlegend input { margin: 0; }
   #undo, #redo { display: grid; place-items: center; width: 32px; height: 30px; padding: 0; }
   #undo svg, #redo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #redo svg { transform: scaleX(-1); }
@@ -313,14 +317,34 @@ const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z
 const relief = L.layerGroup();
 const layersControl = L.control.layers({ "地図": street, "航空写真": photo }, { "立体表示": relief }, { collapsed: false }).addTo(map);
 layersControl.getContainer().querySelector(".leaflet-control-layers-overlays label").title = "地形を立体的に表示します。地図の上での編集は、立体表示を切ってから行います";
-// ルート沿いの補給・休憩地点 (種類ごとの名前と色はroute-view.js)
-const pois = L.layerGroup().addTo(map);
+// ルート沿いの補給・休憩地点 (種類ごとの名前と色はroute-view.js)。印は凡例のチェックで消せ、選んだ状態は次に開いたときも使う
+const POIS_KEY = "cycling-planner-pois";
+let showPois = true;
+try { showPois = localStorage.getItem(POIS_KEY) !== "off"; } catch {}
+const pois = L.layerGroup();
+if (showPois) pois.addTo(map);
 const togglePoiSize = () => map.getContainer().classList.toggle("far", map.getZoom() < 13);
 map.on("zoomend", togglePoiSize);
 togglePoiSize();
-// ルートの線は道路の種類で塗り分け (色はroute-view.js)、地図の右下に凡例を出す。凡例にはルートにある種類だけを出す
+// ルートの線は道路の種類で塗り分け (色はroute-view.js)、地図の右下に凡例を出す。凡例にはルートにある種類だけを出す。
+// ルート沿いに補給・休憩地点があれば、その印を出すかどうかのチェックも凡例に入れる
 const roadLegend = L.control({ position: "bottomright" });
-roadLegend.onAdd = () => L.DomUtil.create("div", "roadlegend");
+roadLegend.onAdd = () => {
+  const el = L.DomUtil.create("div", "roadlegend");
+  L.DomEvent.disableClickPropagation(el); // チェックを押しても地図に地点を置かない
+  return el;
+};
+const poiToggle = document.createElement("label");
+poiToggle.innerHTML = '<input type="checkbox">補給地点';
+poiToggle.title = "ルート沿いのコンビニ、道の駅、水場、トイレ、駅の印を地図に出します";
+poiToggle.firstChild.checked = showPois;
+poiToggle.firstChild.onchange = (e) => {
+  showPois = e.target.checked;
+  try { localStorage.setItem(POIS_KEY, showPois ? "on" : "off"); } catch {} // 残せなくても、開いている間は使える
+  if (showPois) pois.addTo(map);
+  else pois.remove();
+  draw3d();
+};
 map.attributionControl.addAttribution('routing: <a href="https://brouter.de">BRouter</a>');
 // 狭い画面で地図の下に出す内容を切り替える
 $("tabs").onclick = (e) => {
@@ -431,7 +455,7 @@ map.on("baselayerchange", (e) => three?.setPhoto(e.layer === photo));
 // 立体表示の地図に、いまのルートと地点を表示する
 function draw3d() {
   if (!in3d) return;
-  three.show({ route, pending: routePending, points: entries().map((e) => ({ ...e.p, label: e.label, cls: e.cls })), nogos, pins, pois: route?.pois ?? [] });
+  three.show({ route, pending: routePending, points: entries().map((e) => ({ ...e.p, label: e.label, cls: e.cls })), nogos, pins, pois: showPois ? route?.pois ?? [] : [] });
 }
 
 // 点の列 [[lat, lon, 標高?]] が収まるように、表示中の地図 (立体表示の間は立体表示の地図) を動かす。maxZoomを渡すと、その縮尺までしか拡大しない。
@@ -902,7 +926,8 @@ for (const b of document.querySelectorAll("button.road")) bindParts(b, b.dataset
 
 function drawRoadLegend() {
   if (!route?.road || !view) return roadLegend.remove();
-  roadLegend.addTo(map).getContainer().replaceChildren(...view.roadLegendRows(route.road));
+  const hasPois = route.pois?.some((p) => view.POI_KINDS[p.kind]);
+  roadLegend.addTo(map).getContainer().replaceChildren(...view.roadLegendRows(route.road), ...(hasPois ? [poiToggle] : []));
 }
 
 function drawProfile() {
