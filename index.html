@@ -48,6 +48,9 @@
   button.pt { width: 24px; height: 24px; padding: 0; }
   button.pt:hover { transform: scale(1.15); }
   button:disabled { opacity: .45; cursor: default; }
+  /* ルートの計算中とAIの調整中。すぐ終わる計算では見た目を変えない */
+  aside [inert]:not(:disabled) { opacity: .5; transition: opacity .2s .3s; }
+  body.wait { cursor: progress; }
   button.x { border: 0; padding: 0 6px; color: var(--muted); font-size: 16px; line-height: 1; }
   .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
   /* ルート情報は地図の下に横長に置き、サイドパネルの高さを地点とAIとのやりとりに使う */
@@ -482,6 +485,25 @@ document.addEventListener("keydown", (e) => {
   fn();
 });
 
+// ルートの計算中とAIの調整中は、地図とサイドパネルの地点・操作のボタンを使えないようにする。
+// 計算が終わる前に地点を足したり動かしたりすると、計算が重なって遅くなり、AIの調整中の変更はAIのルートで消えるため。
+// 元に戻すだけは残し、時間のかかる計算を取りやめられるようにする (AIの調整中は元に戻せない)
+let lockedFocus = null; // 使えなくしたときにフォーカスがあった要素
+function lockUi() {
+  const on = routePending || busy, was = $("map").inert;
+  for (const el of [$("map"), $("top")]) el.inert = on;
+  for (const b of $("actions").querySelectorAll("button")) b.inert = on && (busy || !["undo", "redo"].includes(b.id));
+  document.body.classList.toggle("wait", on);
+  if (on === was) return;
+  if (on) {
+    lockedFocus = document.activeElement;
+    return map.closePopup();
+  }
+  // キーボードで操作していた場所に戻す
+  if (document.activeElement === document.body && lockedFocus?.isConnected) lockedFocus.focus();
+  lockedFocus = null;
+}
+
 // ルート上の地点を、ラベルと操作つきで順に並べる
 function entries() {
   const list = [];
@@ -563,7 +585,7 @@ function draw() {
       movePoint(e, { lat: q.lat, lon: q.lng });
     });
     // スタートの印からは、周回ルートも作れる
-    m.bindPopup(() => menu([...(e.p === start && !busy ? [["周回ルートを作る", openLoopDialog]] : []), ["この地点を削除", () => { checkpoint(); e.remove(); reroute(); }]]));
+    m.bindPopup(() => menu([...(e.p === start ? [["周回ルートを作る", openLoopDialog]] : []), ["この地点を削除", () => { checkpoint(); e.remove(); reroute(); }]]));
   }
   layoutEnds();
   nogos.forEach((p, i) => {
@@ -658,7 +680,7 @@ function updateArrows() {
 map.on("zoomend", updateArrows);
 
 let wpsKey = ""; // 一覧に表示中の内容
-const currentWpsKey = () => JSON.stringify([busy, ...entries().map((e) => [e.label, e.p.lat, e.p.lon, e.p.name])]);
+const currentWpsKey = () => JSON.stringify(entries().map((e) => [e.label, e.p.lat, e.p.lon, e.p.name]));
 
 // 地点の一覧を作り直す。名前を入力している間は消さないように待ち、内容が同じなら何もしない
 function drawWps() {
@@ -674,7 +696,6 @@ function drawWps() {
       const b = document.createElement("button");
       b.textContent = "周回ルートを作る";
       b.setAttribute("aria-haspopup", "dialog");
-      b.disabled = busy; // AIがルートを書き換えている間は、候補でルートを置き換えない
       b.onclick = openLoopDialog;
       li.append(b);
     }
@@ -754,6 +775,7 @@ function drawSide() {
   $("reverse").disabled = !(start && goal) || busy;
   $("fit").classList.toggle("leaflet-disabled", !route);
   $("fit").setAttribute("aria-disabled", String(!route));
+  lockUi();
   drawProfile();
 
   $("pins").replaceChildren(...pins.map((p, i) => {
@@ -1298,7 +1320,6 @@ function drawLoops() {
   const list = shownLoops();
   $("loops").hidden = !list.length;
   if (!list.length) return hoverLine.remove();
-  $("loopagain").disabled = busy;
   // 行は候補が変わったときだけ作り直す。キーボードで選んだ行からフォーカスを外さないため
   if (loopRows !== list) {
     loopRows = list;
@@ -1656,8 +1677,7 @@ async function send() {
   busy = true;
   $("send").disabled = true;
   $("base").disabled = $("reverse").disabled = true;
-  drawWps(); // 「周回ルートを作る」と「条件を変える」を押せなくする
-  drawLoops();
+  lockUi();
   $("msg").value = "";
   bubble("user", text);
   history.push({ role: "user", content: text });
