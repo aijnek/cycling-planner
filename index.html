@@ -154,10 +154,8 @@
   .pt.slot.start { border-color: #1a7f37; color: #1a7f37; } .pt.slot.goal { border-color: #cf222e; color: #cf222e; }
   .pick .leaflet-popup-content { margin: 8px 10px; }
   #fit svg { vertical-align: middle; }
-  #toggle3d, #view3d { width: auto; padding: 0 10px; font-size: 13px; font-weight: 500; white-space: nowrap; }
-  #toggle3d[aria-pressed=true] { background: var(--primary); color: var(--on-primary); }
-  #toggle3d[aria-busy=true] { cursor: progress; opacity: .6; }
-  /* 地図の右側の枠 (地図と航空写真の切り替え、立体表示と3Dで見る、道路の種類の凡例) は幅をそろえ、右端の位置を合わせる */
+  #view3d { width: auto; padding: 0 10px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+  /* 地図の右側の枠 (地図と航空写真と立体表示の切り替え、3D試走、道路の種類の凡例) は幅をそろえ、右端の位置を合わせる */
   .leaflet-control-layers, .leaflet-control:has(> #view3d), .roadlegend { width: 100px; }
   .menu { display: grid; gap: 4px; }
   .menu button { text-align: left; }
@@ -311,7 +309,10 @@ const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z
   maxZoom: 19,
   attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>',
 });
-L.control.layers({ "地図": street, "航空写真": photo }, null, { collapsed: false }).addTo(map);
+// 立体表示の切り替えは、地図と航空写真の切り替えと同じ枠に入れる。Leafletの重ねるレイヤーの欄を使い、中身のないレイヤーの出し入れで切り替えを受け取る
+const relief = L.layerGroup();
+const layersControl = L.control.layers({ "地図": street, "航空写真": photo }, { "立体表示": relief }, { collapsed: false }).addTo(map);
+layersControl.getContainer().querySelector(".leaflet-control-layers-overlays label").title = "地形を立体的に表示します。地図の上での編集は、立体表示を切ってから行います";
 // ルート沿いの補給・休憩地点 (種類ごとの名前と色はroute-view.js)
 const pois = L.layerGroup().addTo(map);
 const togglePoiSize = () => map.getContainer().classList.toggle("far", map.getZoom() < 13);
@@ -346,22 +347,19 @@ fitControl.onAdd = () => {
 };
 fitControl.addTo(map);
 
-// 立体表示の切り替えと、3D走行イメージ (flyover.html) を新しいタブで開くボタン。地図と航空写真の切り替えの下に置く。
-// 3D走行イメージにはルートをlocalStorageで渡す
+// 3D試走 (flyover.html) を新しいタブで開く。ルートはlocalStorageで渡す。地図と航空写真の切り替えの下に置く
 const view3dControl = L.control({ position: "topright" });
 view3dControl.onAdd = () => {
   const el = L.DomUtil.create("div", "leaflet-bar");
-  el.innerHTML = '<a id="toggle3d" href="#" role="button" aria-pressed="false" title="地形を立体的に表示します。地図の上での編集は、立体表示を切ってから行います">立体表示</a>'
-    + '<a id="view3d" href="#" role="button" class="leaflet-disabled" aria-disabled="true" title="ルートに沿って3D地形の上を進む映像を新しいタブで開きます">3Dで見る</a>';
+  el.innerHTML = '<a id="view3d" href="#" role="button" class="leaflet-disabled" aria-disabled="true" title="ルートに沿って3D地形の上を進む映像を新しいタブで開きます">3D試走</a>';
   L.DomEvent.disableClickPropagation(el);
-  el.firstChild.onclick = (e) => { e.preventDefault(); toggle3d(); };
-  el.lastChild.onclick = (e) => {
+  el.firstChild.onclick = (e) => {
     e.preventDefault();
     if (!route || routePending) return;
     try {
       localStorage.setItem("cycling-planner-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords, road: route.road, pois: route.pois, eleSource: route.ele_source }));
     } catch {
-      return setStatus("ルートが大きすぎて3D表示に渡せません", true);
+      return setStatus("ルートが大きすぎて3D試走に渡せません", true);
     }
     window.open("/flyover", "_blank");
   };
@@ -378,14 +376,17 @@ let in3d = false;  // 立体表示にしている間はtrue
 const LEAFLET_CREDIT = map.attributionControl.options.prefix;
 const TERRAIN_CREDIT = photo.options.attribution; // 地形は国土地理院の標高タイル。航空写真と同じ表記にして、出典の欄に重ねて出さない
 
-async function toggle3d() {
-  const button = $("toggle3d");
-  if (button.getAttribute("aria-busy")) return;
-  const c = map.getCenter();
-  if (!three) {
-    button.setAttribute("aria-busy", "true");
+let loading3d = false;
+
+// 「立体表示」のチェックに合わせて、表示する地図を切り替える
+async function sync3d() {
+  if (loading3d) return; // 読み込みが終わったときに、その時点のチェックに合わせる
+  if (map.hasLayer(relief) && !three) {
+    loading3d = true;
     try {
       const { createMap3d } = await import("/map3d.js");
+      if (!map.hasLayer(relief)) return; // 読み込んでいる間にチェックが外された
+      const c = map.getCenter();
       $("map3d").hidden = false; // 地図は大きさのある要素に作る
       three = createMap3d($("map3d"), {
         center: [c.lat, c.lng], zoom: map.getZoom(), photo: map.hasLayer(photo), nogoRadius: NOGO_RADIUS_M,
@@ -395,11 +396,13 @@ async function toggle3d() {
     } catch (e) {
       console.error(e);
       $("map3d").hidden = true;
+      map.removeLayer(relief); // チェックを外す
       return setStatus("立体表示を読み込めませんでした", true);
     } finally {
-      button.removeAttribute("aria-busy");
+      loading3d = false;
     }
   }
+  if (map.hasLayer(relief) === in3d) return;
   // 切り替える前の地図に出していた丸印、区間の線、メニューを消す。拡大する前の表示は切り替えたら使えないので忘れる
   showAt();
   showParts();
@@ -408,6 +411,7 @@ async function toggle3d() {
   three.closePopup();
   in3d = !in3d;
   if (in3d) {
+    const c = map.getCenter();
     $("map3d").hidden = false;
     three.enter([c.lat, c.lng], map.getZoom());
     map.attributionControl.setPrefix('<a href="https://maplibre.org/">MapLibre</a>').addAttribution(TERRAIN_CREDIT);
@@ -419,9 +423,9 @@ async function toggle3d() {
     map.attributionControl.setPrefix(LEAFLET_CREDIT).removeAttribution(TERRAIN_CREDIT);
   }
   document.body.classList.toggle("in3d", in3d);
-  button.setAttribute("aria-pressed", String(in3d));
   draw();
 }
+map.on("overlayadd overlayremove", (e) => { if (e.layer === relief) sync3d(); });
 map.on("baselayerchange", (e) => three?.setPhoto(e.layer === photo));
 
 // 立体表示の地図に、いまのルートと地点を表示する

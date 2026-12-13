@@ -1,5 +1,5 @@
 // 国土地理院の標高タイルと航空写真をMapLibreで3D地形として表示するための定義。
-// 3D走行イメージ (flyover.html) とメイン画面の立体表示 (map3d.js) で同じ地形にする
+// 3D試走 (flyover.html) とメイン画面の立体表示 (map3d.js) で同じ地形にする
 
 export const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>';
 

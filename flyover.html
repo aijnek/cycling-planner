@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>3D走行イメージ</title>
+<title>3D試走</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&display=swap">
@@ -109,7 +109,7 @@ const fmt = (n) => n.toLocaleString("ja-JP");
 
 // ---- ルートの読み込み ----
 // ?wp=緯度,経度;緯度,経度... があれば、その地点を通るルートをメイン画面の既定の条件で計算する。
-// なければメイン画面の「フライオーバー」ボタンがlocalStorageに置いたルートを使い、それもないか ?sample なら林道鋸山線のサンプルを出す
+// なければメイン画面の「3D試走」ボタンがlocalStorageに置いたルートを使い、それもないか ?sample なら林道鋸山線のサンプルを出す
 let loadError = ""; // ?wp= のルートを計算できず、別のルートを出しているときの説明。画面上部に出したままにする
 async function loadRoute() {
   const q = new URLSearchParams(location.search);
