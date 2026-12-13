@@ -17,6 +17,7 @@ const MIN_DIP_M = 10;
 const tolerance = (gain) => Math.max(MIN_DIP_M, gain * 0.15);
 const GENTLE_PCT = 2, GENTLE_SPLIT_M = 1000; // この勾配未満が続く両端は切り落とし、途中でこの距離以上続けば区切る
 const MIN_GAIN_M = 50, MIN_AVG_PCT = 3; // 採用する区間の標高差と平均勾配
+const STEEP_MIN_GAIN_M = 30, STEEP_MIN_AVG_PCT = 6; // 急な坂は標高差がこれ以上あれば採用する
 // 尾根道のように途中の上り下りで平均勾配が下がった長い上りは、平均がLOOSE_AVG_PCT以上で、
 // 途中のMIN_DIP_M以上の下りを除いて上った分を数えた平均がCLIMBING_AVG_PCT以上なら1つの区間にする
 const LOOSE_AVG_PCT = 2.5, CLIMBING_AVG_PCT = 3.5;
@@ -131,7 +132,7 @@ export function analyze(coords, source = "route", { smooth, window } = SMOOTHING
         while (to > from && grid[to].grade < GENTLE_PCT) to--;
         const length = grid[to].x - grid[from].x;
         const gain = grid[to].ele - grid[from].ele;
-        if (length <= 0 || gain < MIN_GAIN_M) continue;
+        if (length <= 0 || gain < STEEP_MIN_GAIN_M) continue;
         const avg = (gain / length) * 100;
         const ridge = avg >= LOOSE_AVG_PCT && ((gain + dips(grid, from, to)) / length) * 100 >= CLIMBING_AVG_PCT;
         if (avg < MIN_AVG_PCT && !ridge) {
@@ -155,14 +156,16 @@ export function analyze(coords, source = "route", { smooth, window } = SMOOTHING
           }
           while (k < to && grid[k].grade < STEEP_PART_PCT) k++;
           const rise = grid[to].ele - grid[k].ele;
-          if (rise < MIN_GAIN_M || (rise / (grid[to].x - grid[k].x)) * 100 < MIN_AVG_PCT) continue;
+          if (rise < STEEP_MIN_GAIN_M || (rise / (grid[to].x - grid[k].x)) * 100 < MIN_AVG_PCT) continue;
           collect(from, k); // 手前の緩い部分にも別の上りがあれば拾う
           from = k;
         }
         let max = -Infinity;
         for (let m = from; m <= to; m++) max = Math.max(max, grid[m].grade);
         const [x0, x1, rise] = [grid[from].x, grid[to].x, grid[to].ele - grid[from].ele];
-        climbs.push({ from: x0, to: x1, gain: rise, avg: (rise / (x1 - x0)) * 100, max });
+        const pct = (rise / (x1 - x0)) * 100;
+        if (rise < MIN_GAIN_M && pct < STEEP_MIN_AVG_PCT) continue;
+        climbs.push({ from: x0, to: x1, gain: rise, avg: pct, max });
       }
     }
   };
