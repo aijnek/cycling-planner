@@ -312,6 +312,7 @@ $("tabs").onclick = (e) => {
 new ResizeObserver(() => map.invalidateSize()).observe($("map"));
 const lines = L.layerGroup().addTo(map);
 const markers = L.layerGroup().addTo(map);
+let endMarkers = []; // 表示中のスタートとゴールのマーカー
 
 // ルート全体が収まる位置とズームにする。ボタンはズームボタンのすぐ下に置く
 const fitRoute = () => map.fitBounds(route.coords.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
@@ -425,7 +426,7 @@ function entries() {
   return list;
 }
 
-const icon = (label, cls) => L.divIcon({ className: "", html: `<div class="pt ${cls}">${label}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+const icon = (label, cls, anchor = [13, 13]) => L.divIcon({ className: "", html: `<div class="pt ${cls}">${label}</div>`, iconSize: [26, 26], iconAnchor: anchor });
 
 function menu(actions) {
   const el = document.createElement("div");
@@ -479,14 +480,19 @@ function draw() {
       .on("mouseout", () => { thicken(0); grip.remove(); showAt(); });
   }
   drawRoadLegend();
+  endMarkers = [];
   for (const e of entries()) {
     const m = L.marker([e.p.lat, e.p.lon], { icon: icon(e.label, e.cls), draggable: true, title: e.p.name ?? "" }).addTo(markers);
+    if (e.p === start || e.p === goal) endMarkers.push(m);
     m.on("dragend", () => {
-      const q = m.getLatLng();
+      // 横にずらして描いたマーカーは、見えている円の中心を新しい位置にする
+      const [ax, ay] = m.options.icon.options.iconAnchor;
+      const q = map.layerPointToLatLng(map.latLngToLayerPoint(m.getLatLng()).add([13 - ax, 13 - ay]));
       movePoint(e, { lat: q.lat, lon: q.lng });
     });
     m.bindPopup(() => menu([["この地点を削除", () => { checkpoint(); e.remove(); reroute(); }]]));
   }
+  layoutEnds();
   nogos.forEach((p, i) => {
     L.circle([p.lat, p.lon], { radius: NOGO_RADIUS_M, color: "#cf222e", weight: 1, interactive: false }).addTo(markers);
     // 近くの経由地のマーカーに隠れないよう、常に手前に出す
@@ -499,6 +505,17 @@ function draw() {
   });
   drawSide();
 }
+
+// 周回ルートなどでスタートとゴールが重なって見えるときは、SとGを左右に並べて両方が見えるようにする
+function layoutEnds() {
+  if (endMarkers.length < 2) return;
+  const [s, g] = endMarkers;
+  const near = map.latLngToLayerPoint(s.getLatLng()).distanceTo(map.latLngToLayerPoint(g.getLatLng())) < 26; // マーカーの直径
+  if (near === (s.options.icon.options.iconAnchor[0] === 26)) return;
+  s.setIcon(icon("S", "start", near ? [26, 13] : undefined));
+  g.setIcon(icon("G", "goal", near ? [0, 13] : undefined));
+}
+map.on("zoomend", layoutEnds);
 
 // ---- 進行方向の矢印 ----
 
