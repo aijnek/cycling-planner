@@ -69,7 +69,7 @@ const PAVED = new Set(["asphalt", "paved", "concrete", "paving_stones", "sett", 
 const isUnpaved = (t) =>
   t.surface ? !PAVED.has(t.surface) : t.highway === "path" || (t.highway === "track" && t.tracktype !== "grade1");
 
-// 通行禁止エリアは半径50mの円。小さいと並走する道で元の道筋に戻り、大きいと近くの交差点まで塞ぐ
+// 通らない場所は半径50mの円。小さいと並走する道で元の道筋に戻り、大きいと近くの交差点まで塞ぐ
 const NOGO_RADIUS_M = 50;
 
 // BRouterに経路を問い合わせる。経路がなければErrorを返し、接続できなければ投げる
@@ -105,6 +105,40 @@ async function askBrouter(points, query) {
 }
 
 const toKm = (m) => +(m / 1000).toFixed(1);
+const isBusy = (t) => /^(trunk|primary)/.test(t.highway);
+
+// 区間の種類。tagsがnullなら道路の情報が分からない。どれにも当たらなければ空 (一般道)
+const roadKinds = (tags) =>
+  !tags ? ["unknown"] : [tags.tunnel === "yes" && "tunnel", isUnpaved(tags) && "unpaved", isBusy(tags) && "busy"].filter(Boolean);
+
+// 種類が同じ区間が続く所を1つにまとめる。区間はルートの線の点の番号の範囲 {from, to} と種類kinds
+function mergeSections(list) {
+  const out = [];
+  for (const s of list) {
+    const last = out.at(-1);
+    if (last && last.kinds.join() === s.kinds.join()) last.to = s.to;
+    else out.push({ ...s });
+  }
+  return out;
+}
+
+// 「同じタグが続く区間」の列rowsを、線coordsの上の区間に置き換える。画面でルートの線を色分けし、ルート情報の項目を選んだときに
+// その区間を示すのに使う。行の距離の比率で位置を決め、最も近い点で区切る
+function roadSections(rows, coords) {
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + meters(coords[i - 1], coords[i]));
+  const scale = cum.at(-1) / (rows.reduce((s, r) => s + r.m, 0) || 1);
+  const list = [];
+  let m = 0, k = 0;
+  for (const row of rows) {
+    const d = (m += row.m) * scale;
+    while (k < cum.length - 1 && cum[k + 1] <= d) k++;
+    const to = k < cum.length - 1 && cum[k + 1] - d < d - cum[k] ? k + 1 : k;
+    list.push({ from: list.at(-1)?.to ?? 0, to, kinds: roadKinds(row.tags) });
+  }
+  if (list.length) list.at(-1).to = coords.length - 1;
+  return mergeSections(list.filter((s) => s.to > s.from));
+}
 
 // 「同じタグが続く区間」の列 [{m, tags, lat, lon}] を、タグ別の距離にまとめる。tagsがnullの区間は道路の情報が分からない
 function roadStats(rows) {
@@ -116,7 +150,7 @@ function roadStats(rows) {
     if (!tags) sum.unknown += m;
     else {
       if (isUnpaved(tags)) sum.unpaved += m;
-      if (/^(trunk|primary)/.test(tags.highway)) sum.busy += m;
+      if (isBusy(tags)) sum.busy += m;
       byHighway[tags.highway] = (byHighway[tags.highway] ?? 0) + m;
       if (tags.tunnel === "yes") {
         if (inTunnel) tunnels.at(-1).length_m += m;
@@ -137,8 +171,8 @@ function roadStats(rows) {
 }
 
 async function computeRoute(waypoints, prefs, nogos = []) {
-  // 地点から100m以内の通行禁止は使わない。BRouterは円内に寄せられた経由地を無視し、座標だけが円内の経由地では
-  // 前後の区間の通行禁止を外すので、エラーにならないままどちらかが効かなくなる。100mは道路に寄せられる分を見込んだ値
+  // 地点から100m以内の通らない場所は使わない。BRouterは円内に寄せられた経由地を無視し、座標だけが円内の経由地では
+  // 前後の区間の通らない場所を外すので、エラーにならないままどちらかが効かなくなる。100mは道路に寄せられる分を見込んだ値
   const rad = Math.PI / 180;
   const meters = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos(a.lat * rad), a.lat - b.lat) * rad * 6371000;
   nogos = nogos.filter((n) => !waypoints.some((w) => meters(n, w) < NOGO_RADIUS_M * 2));
@@ -148,7 +182,7 @@ async function computeRoute(waypoints, prefs, nogos = []) {
     waypoints,
     params + (nogos.length ? `&nogos=${nogos.map((n) => `${n.lon},${n.lat},${NOGO_RADIUS_M}`).join("|")}` : ""),
   );
-  // 通行禁止エリアのせいで経路がない場合 (終点がエリア内にある、唯一の道を塞いでいる) は、エリアなしで計算して知らせる
+  // 通らない場所のせいで経路がない場合 (終点がエリア内にある、唯一の道を塞いでいる) は、エリアなしで計算して知らせる
   const nogosIgnored = route instanceof Error && nogos.length > 0;
   if (nogosIgnored) route = await askBrouter(waypoints, params);
   if (route instanceof Error) throw route;
@@ -156,6 +190,7 @@ async function computeRoute(waypoints, prefs, nogos = []) {
   return {
     nogos,
     coords: route.coords,
+    road: roadSections(route.rows, route.coords),
     stats: {
       distance_km: toKm(+route.props["track-length"]),
       ascent_m: +route.props["filtered ascend"],
@@ -213,7 +248,7 @@ function retraced(coords) {
   };
 }
 
-// 地点を置くと通行禁止が外されてしまう近さか (computeRouteを参照)
+// 地点を置くと通らない場所が外されてしまう近さか (computeRouteを参照)
 const nearNogo = (p, nogos) => nogos.some((n) => meters(p, [n.lat, n.lon]) < NOGO_RADIUS_M * 2);
 
 // 計算した区間lineが接続点wの外側の軌跡まで通っていると、軌跡のままの区間と同じ道を往復する。
@@ -352,6 +387,7 @@ function trackLeg(track, from, to, roads) {
   return {
     coords,
     imported: true,
+    road: roadSections(rows, coords),
     stats: { distance_km: m / 1000, ascent_m: coords.some((c) => c[2] === null) ? null : ascent, ...roadStats(rows) },
   };
 }
@@ -375,14 +411,14 @@ function cutOut(w, next, hits, track, nogos, joint, mark) {
   return added;
 }
 
-// 軌跡のままの区間が通行禁止に掛かる場合、その前後300mの軌跡上に接続点を足し、間を計算する区間にする (始まりの地点にoutを付ける)。
-// 通行禁止が外れればoutも外れ、元の軌跡に戻る
+// 軌跡のままの区間が通らない場所に掛かる場合、その前後300mの軌跡上に接続点を足し、間を計算する区間にする (始まりの地点にoutを付ける)。
+// 通らない場所が外れればoutも外れ、元の軌跡に戻る
 function detourNogos(waypoints, nogos, track) {
   const out = [waypoints[0]];
   for (let i = 1; i < waypoints.length; i++) {
     const w = waypoints[i - 1];
     const next = waypoints[i];
-    const hits = []; // 通行禁止に掛かる線分の番号
+    const hits = []; // 通らない場所に掛かる線分の番号
     if (w.at < next.at) {
       for (let k = w.at; k < next.at; k++) {
         if (nogos.some((n) => isNear([n.lat, n.lon], [track[k], track[k + 1]], NOGO_RADIUS_M))) hits.push(k);
@@ -397,7 +433,7 @@ function detourNogos(waypoints, nogos, track) {
     }
     out.push(next);
   }
-  if (out.length > 40) throw new BadRequest("地点が多すぎます。通行禁止か経由地を減らしてください");
+  if (out.length > 40) throw new BadRequest("地点が多すぎます。通らない場所か経由地を減らしてください");
   return out;
 }
 
@@ -515,9 +551,10 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
   const coords = [];
   const wpIndex = waypoints.map(() => null); // 各地点がcoordsの何番目か。計算した区間の途中の地点は分からないのでnull
   const sum = { km: 0, imported: 0, ascent: 0, tunnel: 0, unpaved: 0, busy: 0, unknown: 0 };
-  const tunnels = [], byHighway = {};
+  const tunnels = [], byHighway = {}, road = [];
   legs.forEach((leg, i) => {
     wpIndex[parts[i].from] = coords.length;
+    for (const r of leg.road) road.push({ ...r, from: r.from + coords.length, to: r.to + coords.length });
     for (const c of leg.coords) coords.push(c);
     wpIndex[parts[i].to] = coords.length - 1;
     const s = leg.stats;
@@ -531,8 +568,11 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
     tunnels.push(...s.tunnels);
     for (const [k, km] of Object.entries(s.km_by_highway)) byHighway[k] = +((byHighway[k] ?? 0) + km).toFixed(1);
   });
+  // 区間の境目では、前の区間の終わりの点と次の区間の始まりの点が離れていることがある。その間は前の区間に含めて、線を途切れさせない
+  road.forEach((r, i) => { if (road[i + 1]) r.to = road[i + 1].from; });
   return {
     coords,
+    road: mergeSections(road),
     waypoints: shown, // 接続点を足したり動かしたりした結果
     nogos,
     wpIndex: wpIndex.filter((_, i) => !hidden.has(waypoints[i])),
@@ -722,7 +762,7 @@ Each user message ends with a <map_state> block: the route points, the routing p
 
 The app's standing defaults are traffic "very_low" and avoid_tunnels true, and the user has no control for either on screen. Keep them unless the user asks otherwise in the chat (for example, that busier roads or tunnels are fine), and when they do, change only what they asked for.
 
-How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used. The router favours paved roads and has no setting to prefer unpaved ones, so to include a forest or farm track, put via points on it. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by double-clicking the map or by dragging the route line away from a spot, and sees each as a cross on the map, which the app calls 通行禁止. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user.
+How routing works: a routing engine (BRouter on OpenStreetMap data) connects the waypoints in order under the preferences. You steer the route only through waypoints and preferences. plan_route returns distance, ascent, tunnel sections with coordinates, unpaved distance and distance on busy roads, so you can compare the result with what was asked and iterate. Sidewalks, footpaths, hiking trails and steps are never used. The router favours paved roads and has no setting to prefer unpaved ones, so to include a forest or farm track, put via points on it. A waypoint placed on such a way is moved to the nearest rideable road. For a distance or ascent target, add or move via points (over passes or along valleys for ascent) and re-run. The user treats these targets as rough guides: a result within about 20% of the target meets the request, so stop there instead of refining further. To get around one specific tunnel, put a via point on the old road that bypasses it. No-go areas are circles of 50 m radius that the route never enters. The user creates one by double-clicking the map or by dragging the route line away from a spot, and sees each as a numbered cross on the map. The app calls them 通らない場所 and lists them as 通らない場所1, 通らない場所2, ... in the order of no_go_areas, so use these names in your reply. Pass the current list to plan_route unchanged unless the request implies otherwise; add one on a spot the user asks to avoid (a mark, a junction, a stretch of road), placed on the road itself, and drop one only when the user asks. An area within 100 m of a waypoint is dropped, because the router cannot honour both, so keep waypoints and areas apart. A circle only blocks that spot, so the route may still use the same road before and after it. If plan_route returns no_go_areas_ignored, no route existed with the areas and the result was computed without them, so tell the user.
 
 plan_route also returns retraced_km, the distance ridden on road the route has already ridden in either direction, and retraced_sections, which gives where each such stretch starts (from) and ends (to) and its length. A via point that is off the natural line makes the route ride out to it and back along the same road, and then a section starts at that via point. Riders usually prefer a loop or a through route to an out-and-back, so treat retraced distance as a cost to keep down, not as something forbidden. Choose via points the route can pass through, and when a result has a retraced section longer than about 1 km, try to remove it: move that via point onto a road that carries on (over the pass and down the far side, or back along a different valley), or swap it for another climb or detour that fits into a loop. Do this even when distance and ascent already meet the request, within two or three extra plan_route calls; a result inside the 20% range with no long retraced section is better than one closer to the target that has one. Keep a retraced section when the user asked for an out-and-back or for a place with only one road in (a dead-end summit, a lookout), when the start and goal share the road next to them, or when every alternative misses the request by more, and then say in one sentence of the reply where the out-and-back is and how long.
 

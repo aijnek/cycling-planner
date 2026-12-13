@@ -34,7 +34,7 @@
   .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; } .pt.nogo { position: relative; background: #fff; color: #cf222e; border-color: #cf222e; font-size: 15px; }
   .leaflet-marker-icon .pt.nogo { transform: scale(.75); } /* 重なった経由地のマーカーを隠さない大きさにする */
-  .pt.nogo b { position: absolute; left: 70%; bottom: 70%; padding: 0 6px; border-radius: 10px; background: #cf222e; color: #fff; font-size: 16px; line-height: 20px; box-shadow: 0 0 0 2px #fff; } /* 一覧の「通行禁止N」と同じ番号 */
+  .pt.nogo b { position: absolute; left: 70%; bottom: 70%; padding: 0 6px; border-radius: 10px; background: #cf222e; color: #fff; font-size: 16px; line-height: 20px; box-shadow: 0 0 0 2px #fff; } /* 一覧の「通らない場所N」と同じ番号 */
   button, select, textarea { font: inherit; color: inherit; }
   button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
   button:hover:not(:disabled, .pt) { background: var(--bg); }
@@ -50,6 +50,13 @@
   dl { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; white-space: nowrap; }
   dt { font-size: 11.5px; color: var(--muted); } dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   dd small { margin-left: 4px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  /* ルート情報で選ぶと、地図と標高プロファイルでその区間を示す項目 (トンネル、未舗装、幹線道路) */
+  dd button.road { margin: 0 -4px; padding: 0 4px; border: 0; border-radius: 4px; background: none; font-weight: 600; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+  dd button.road:disabled { opacity: 1; text-decoration: none; }
+  dd button.road[aria-pressed=true] { background: #ff8a0029; }
+  /* 道路の種類の色の凡例。地図の右下に出す */
+  .roadlegend { padding: 3px 8px; border-radius: 6px; background: #fffffff0; box-shadow: 0 1px 4px rgba(0,0,0,.3); font-size: 11.5px; line-height: 1.7; }
+  .roadlegend i { display: inline-block; width: 18px; margin-right: 5px; border-top-width: 4px; vertical-align: middle; }
   #undo, #redo { display: grid; place-items: center; width: 32px; height: 30px; padding: 0; }
   #undo svg, #redo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #redo svg { transform: scaleX(-1); }
@@ -228,9 +235,9 @@
       <div><dt>距離</dt><dd id="s-dist">-</dd></div>
       <div><dt>獲得標高</dt><dd id="s-asc">-</dd></div>
       <div><dt>最大勾配</dt><dd id="s-grade">-</dd></div>
-      <div><dt>トンネル</dt><dd id="s-tun">-</dd></div>
-      <div><dt>未舗装</dt><dd id="s-unp">-</dd></div>
-      <div><dt>幹線道路</dt><dd id="s-busy">-</dd></div>
+      <div><dt>トンネル</dt><dd><button class="road" id="s-tun" data-road="tunnel" aria-pressed="false" title="地図と標高プロファイルでトンネルの区間を示します" disabled>-</button></dd></div>
+      <div><dt>未舗装</dt><dd><button class="road" id="s-unp" data-road="unpaved" aria-pressed="false" title="地図と標高プロファイルで未舗装の区間を示します" disabled>-</button></dd></div>
+      <div><dt>幹線道路</dt><dd><button class="road" id="s-busy" data-road="busy" aria-pressed="false" title="地図と標高プロファイルで幹線道路の区間を示します" disabled>-</button></dd></div>
       <div><dt>標高</dt><dd id="s-ele">-</dd></div>
     </dl>
     <div id="legend" hidden>勾配<span><i class="g0"></i>3%未満</span><span><i class="g1"></i>3〜6%</span><span><i class="g2"></i>6〜9%</span><span><i class="g3"></i>9%以上</span></div>
@@ -238,7 +245,7 @@
   <p class="hint" id="unknownnote" hidden></p>
   <div id="profrow">
     <div id="profwrap">
-      <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><clipPath id="profile-clip"><path id="profile-area"/></clipPath><g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g><rect id="profile-sel" y="0" height="100" fill="#1d24331f" style="display: none"/><path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><g id="profile-pois" stroke-width="2"></g><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
+      <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><clipPath id="profile-clip"><path id="profile-area"/></clipPath><g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g><g id="profile-sel" fill="#1d24331f"></g><path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><g id="profile-pois" stroke-width="2"></g><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
       <span id="profile-tip"></span>
     </div>
     <div id="climbs" hidden>
@@ -294,6 +301,18 @@ const pois = L.layerGroup().addTo(map);
 const togglePoiSize = () => map.getContainer().classList.toggle("far", map.getZoom() < 13);
 map.on("zoomend", togglePoiSize);
 togglePoiSize();
+// ルートの線は道路の種類で塗り分け、地図の右下に凡例を出す。凡例にはルートにある種類だけを出す
+const roadLegend = L.control({ position: "bottomright" });
+roadLegend.onAdd = () => L.DomUtil.create("div", "roadlegend");
+// 種類ごとの線の色。1つの区間に複数当たる場合 (幹線道路のトンネルなど) は先に挙げたものを使う
+const ROAD_STYLES = [
+  ["tunnel", "トンネル", { color: "#1d2433", dashArray: "8 6" }],
+  ["unpaved", "未舗装", { color: "#a8642a" }],
+  ["busy", "幹線道路", { color: "#e5484d" }],
+  ["unknown", "不明", { color: "#98a2b3" }],
+  ["", "一般道", { color: "#4c3fe0" }],
+];
+const roadStyle = (kinds) => ROAD_STYLES.find(([k]) => !k || kinds.includes(k));
 map.attributionControl.addAttribution('routing: <a href="https://brouter.de">BRouter</a>');
 // 狭い画面で地図の下に出す内容を切り替える
 $("tabs").onclick = (e) => {
@@ -344,11 +363,11 @@ let start = null, goal = null, vias = [];
 let pins = [];        // AIへの依頼で「ここ」と指すためのマーク {label, lat, lon, name?}
 const JOINT_NAME = "元のルートとの接続点"; // server.jsと同じ値
 let track = null;     // 取り込んだGPXの軌跡 [[lat, lon, ele]]。地点のatはこの配列の番号で、atのある地点が続く区間は軌跡をそのまま使う。
-                      // 通行禁止に掛かって計算し直した区間は、その始まりの地点にサーバーがoutを付ける
+                      // 通らない場所に掛かって計算し直した区間は、その始まりの地点にサーバーがoutを付ける
 let trackReversed = false; // 軌跡が取り込んだ向きと逆か。逆の間、サーバーは一方通行を逆走する所だけ軌跡を使わずに計算する
-let nogos = [];       // 通行禁止エリアの中心 {lat, lon}。半径はNOGO_RADIUS_M
+let nogos = [];       // 通らない場所の中心 {lat, lon}。半径はNOGO_RADIUS_M
 const NOGO_RADIUS_M = 50, NOGO_MAX = 20; // server.jsと同じ値
-const NOGO_NOTE = "通行禁止を避ける経路が見つからないため、通行禁止を無視して計算しました。";
+const NOGO_NOTE = "通らない場所を避ける経路が見つからないため、通らない場所を考慮せずに計算しました。";
 let route = null;     // {coords: [[lat, lon, ele]], stats, wpIndex?, waypoints?}
 let routeName = "";   // ルート名。取り込んだGPXの名前か、前に書き出したときの名前。空なら日付と距離から付ける
 const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
@@ -358,6 +377,8 @@ let routePending = false; // 地点を変えたあと、新しいルートがま
 let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m), grid, max, climbs (grade.jsのanalyzeの結果), bands: 塗り分けの区間}
 let profRoute = null;     // profを求めたルート
 let selClimb = null;      // 一覧で選んだ上り区間の番号
+let selRoad = null;       // ルート情報で選んだ種類 (tunnel, unpaved, busy)。上り区間とは同時に選ばない
+let selFor = null;        // 選んだときのルート。ルートが変わったら選択を外す
 let grade = null;         // grade.js。読み込めたら標高プロファイルを描き直す
 import("/grade.js").then((m) => { grade = m; draw(); });
 // 交通量とトンネル回避は画面に出さず、AIへの依頼でだけ変えられる
@@ -445,15 +466,18 @@ function draw() {
   analyzeRoute();
   if (route) {
     const ll = route.coords.map(([lat, lon]) => [lat, lon]);
-    // 一覧で選んだ上り区間は、ルートの下に太い線を敷いて示す
-    if (selClimb != null && !routePending) L.polyline(climbPoints(prof.climbs[selClimb]), { color: "#ff8a00", weight: 16, opacity: 0.55, interactive: false }).addTo(lines);
+    // 一覧で選んだ上り区間や、ルート情報で選んだ種類の区間は、ルートの下に太い線を敷いて示す
+    if (!routePending) for (const part of selectedParts()) L.polyline(part, { color: "#ff8a00", weight: 16, opacity: 0.55, interactive: false }).addTo(lines);
     // 計算し直している間は、前のルートを薄くする
     const casing = L.polyline(ll, { color: "#fff", weight: 8, opacity: routePending ? 0.4 : 0.9, interactive: false }).addTo(lines);
-    const line = L.polyline(ll, { color: "#4c3fe0", weight: 4, opacity: routePending ? 0.35 : 1, interactive: false }).addTo(lines);
-    // 矢印は線の色で縁取った白い「>」を線の上に載せる。計算し直している間は出さない
-    if (!routePending) arrows = [["#4c3fe0", 8], ["#fff", 3]].map(([color, weight]) => L.polyline([], { color, weight, interactive: false }).addTo(lines));
+    const style = { weight: 4, opacity: routePending ? 0.35 : 1, interactive: false };
+    const strokes = route.road
+      ? route.road.map((r) => L.polyline(ll.slice(r.from, r.to + 1), { ...style, ...roadStyle(r.kinds)[2] }).addTo(lines))
+      : [L.polyline(ll, { ...style, color: "#4c3fe0" }).addTo(lines)];
+    // 矢印は暗い色で縁取った白い「>」を線の上に載せる。計算し直している間は出さない
+    if (!routePending) arrows = [["#1d2433", 8], ["#fff", 3]].map(([color, weight]) => L.polyline([], { color, weight, interactive: false }).addTo(lines));
     updateArrows();
-    const thicken = (by) => { casing.setStyle({ weight: 8 + by }); line.setStyle({ weight: 4 + by }); };
+    const thicken = (by) => { casing.setStyle({ weight: 8 + by }); for (const l of strokes) l.setStyle({ weight: 4 + by }); };
     // 見えない太い線でドラッグを受ける。カーソルを載せている間は線を太くし、つかめる場所に丸印を出す
     L.polyline(ll, { opacity: 0, weight: 22, className: "route-hit" }).addTo(lines)
       .on("mousedown", startRouteDrag)
@@ -467,6 +491,7 @@ function draw() {
       })
       .on("mouseout", () => { thicken(0); grip.remove(); showAt(); });
   }
+  drawRoadLegend();
   for (const e of entries()) {
     const m = L.marker([e.p.lat, e.p.lon], { icon: icon(e.label, e.cls), draggable: true, title: e.p.name ?? "" }).addTo(markers);
     m.on("dragend", () => {
@@ -478,8 +503,8 @@ function draw() {
   nogos.forEach((p, i) => {
     L.circle([p.lat, p.lon], { radius: NOGO_RADIUS_M, color: "#cf222e", weight: 1, interactive: false }).addTo(markers);
     // 近くの経由地のマーカーに隠れないよう、常に手前に出す
-    L.marker([p.lat, p.lon], { icon: icon(`×<b>${i + 1}</b>`, "nogo"), title: `通行禁止${i + 1}`, zIndexOffset: 1000 }).addTo(markers)
-      .bindPopup(() => menu([["通行禁止を外す", () => removeNogo(i)]]));
+    L.marker([p.lat, p.lon], { icon: icon(`×<b>${i + 1}</b>`, "nogo"), title: `通らない場所${i + 1}`, zIndexOffset: 1000 }).addTo(markers)
+      .bindPopup(() => menu([["通らない場所を外す", () => removeNogo(i)]]));
   });
   pins.forEach((p, i) => {
     L.marker([p.lat, p.lon], { icon: icon(p.label, "pin"), title: p.name ?? "" }).addTo(markers)
@@ -609,7 +634,7 @@ function drawSide() {
   drawWps();
   $("nogos").replaceChildren(...nogos.map((_, i) => {
     const li = document.createElement("li");
-    li.innerHTML = `<span class="pt nogo">×</span><span class="name">通行禁止${i + 1}</span><button class="x" aria-label="通行禁止${i + 1}を外す">×</button>`;
+    li.innerHTML = `<span class="pt nogo">×</span><span class="name">通らない場所${i + 1}</span><button class="x" aria-label="通らない場所${i + 1}を外す">×</button>`;
     li.querySelector("button").onclick = () => removeNogo(i);
     return li;
   }));
@@ -633,6 +658,10 @@ function drawSide() {
   $("s-tun").textContent = s ? (s.tunnels.length ? `${s.tunnels.length}か所 ${fmt(s.tunnel_m)} m` : "なし") : "-";
   $("s-unp").textContent = s ? `${s.unpaved_km} km` : "-";
   $("s-busy").textContent = s ? `${s.busy_road_km} km` : "-";
+  for (const b of document.querySelectorAll("button.road")) {
+    b.disabled = routePending || !roadParts(b.dataset.road).length;
+    b.setAttribute("aria-pressed", String(selRoad === b.dataset.road));
+  }
   $("export").disabled = !route;
   $("view3d").classList.toggle("leaflet-disabled", !route || routePending);
   $("view3d").setAttribute("aria-disabled", String(!route || routePending));
@@ -679,9 +708,12 @@ $("profile").addEventListener("pointerleave", () => showAt());
 
 // ルートの勾配と上り区間を求める。ルートが変わったら一覧の選択を外す
 function analyzeRoute() {
+  if (selFor !== route) {
+    selFor = route;
+    selClimb = selRoad = null;
+  }
   if (!grade || profRoute === route) return;
   profRoute = route;
-  selClimb = null;
   const pts = (route?.coords ?? []).filter((c) => c[2] != null);
   const a = pts.length >= 2 ? grade.analyze(pts) : null;
   // 標高プロファイルは200m以上、全体の1/300以上の長さの区間ごとに、平均勾配で塗り分ける
@@ -699,10 +731,43 @@ function climbPoints(c) {
   return [at(c.from), ...pts.filter((_, i) => xs[i] > c.from && xs[i] < c.to).map(([lat, lon]) => [lat, lon]), at(c.to)];
 }
 
+// 選んだ区間が入るように地図を動かす。短い区間で拡大しすぎてルートのどこか分からなくならないよう、周りの道が見える縮尺までにとどめる
+const SEL_FIT = { padding: [40, 40], maxZoom: 14 };
+
 function selectClimb(i) {
   selClimb = selClimb === i ? null : i;
+  selRoad = null;
   draw();
-  if (selClimb != null) map.fitBounds(climbPoints(prof.climbs[i]), { padding: [40, 40] });
+  if (selClimb != null) map.fitBounds(climbPoints(prof.climbs[i]), SEL_FIT);
+}
+
+// ---- 道路の種類 ----
+
+// ルートのうち、種類kind (tunnel, unpaved, busy) に当たる区間 {from, to: route.coordsの番号}
+const roadParts = (kind) => (kind && route?.road?.filter((r) => r.kinds.includes(kind))) || [];
+
+// 一覧で選んだ上り区間か、ルート情報で選んだ種類の区間の線
+function selectedParts() {
+  if (selClimb != null) return [climbPoints(prof.climbs[selClimb])];
+  return roadParts(selRoad).map((r) => route.coords.slice(r.from, r.to + 1).map(([lat, lon]) => [lat, lon]));
+}
+
+function selectRoad(kind) {
+  selRoad = selRoad === kind ? null : kind;
+  selClimb = null;
+  draw();
+  if (selRoad) map.fitBounds(selectedParts().flat(), SEL_FIT);
+}
+for (const b of document.querySelectorAll("button.road")) b.onclick = () => selectRoad(b.dataset.road);
+
+function drawRoadLegend() {
+  if (!route?.road) return roadLegend.remove();
+  const shown = new Set(route.road.map((r) => roadStyle(r.kinds)[0]));
+  roadLegend.addTo(map).getContainer().replaceChildren(...ROAD_STYLES.filter(([k]) => shown.has(k)).map(([, label, { color, dashArray }]) => {
+    const row = document.createElement("div");
+    row.innerHTML = `<i style="border-top-style: ${dashArray ? "dashed" : "solid"}; border-top-color: ${color}"></i>${label}`;
+    return row;
+  }));
 }
 
 function drawProfile() {
@@ -713,7 +778,7 @@ function drawProfile() {
     $("profile-area").setAttribute("d", "");
     $("profile-grades").replaceChildren();
     $("profile-pois").replaceChildren();
-    $("profile-sel").style.display = "none";
+    $("profile-sel").replaceChildren();
     $("s-ele").textContent = "-";
     return;
   }
@@ -751,12 +816,21 @@ function drawProfile() {
     return l;
   })));
 
-  const sel = climbs[selClimb];
-  $("profile-sel").style.display = sel ? "" : "none";
-  if (sel) {
-    $("profile-sel").setAttribute("x", X(sel.from));
-    $("profile-sel").setAttribute("width", X(sel.to) - X(sel.from));
+  // 選んだ上り区間か種類の区間。種類の区間は点の番号で表すので、ルートの線に沿った距離の割合でプロファイルの位置にする
+  let sel = climbs[selClimb] ? [climbs[selClimb]] : [];
+  const parts = roadParts(selRoad);
+  if (parts.length) {
+    const cum = [0];
+    for (let i = 1; i < route.coords.length; i++) cum.push(cum[i - 1] + map.distance(route.coords[i - 1], route.coords[i]));
+    const k = dist / (cum.at(-1) || 1);
+    sel = parts.map((r) => ({ from: cum[r.from] * k, to: cum[r.to] * k }));
   }
+  $("profile-sel").replaceChildren(...sel.map((c) => {
+    const r = document.createElementNS(NS, "rect");
+    // 短いトンネルも見えるように、幅は1以上にする
+    for (const [k, v] of [["x", X(c.from)], ["width", Math.max(1, X(c.to) - X(c.from))], ["y", 0], ["height", 100]]) r.setAttribute(k, v);
+    return r;
+  }));
 
   $("climbs").hidden = !climbs.length;
   $("climbrows").replaceChildren(...climbs.map((c, i) => {
@@ -809,7 +883,7 @@ async function reroute(note = "") {
     if (!r.ok) throw new Error(j.error);
     route = j;
     if (j.waypoints) setPoints(j.waypoints); // 取り込んだルートとの接続点はサーバーが調整する
-    nogos = j.nogos; // 地点に近すぎる通行禁止はサーバーが外す
+    nogos = j.nogos; // 地点に近すぎる通らない場所はサーバーが外す
     setStatus(j.stats.no_go_areas_ignored ? NOGO_NOTE : note);
   } catch (e) {
     if (seq !== routeSeq) return;
@@ -898,7 +972,7 @@ function closestOnRoute(p) {
 }
 
 // 経由地pを、いまのルート上でnearに最も近い位置の順番に入れる。ルートが未計算なら末尾に足す
-// avoidを渡すと、その場所を通行禁止にする
+// avoidを渡すと、その場所を通らない場所にする
 // defer: 同じ道を往復するルートでは挿入位置がずれることがある。それが問題になったら区間ごとに経路を取得して判定する
 function addVia(p, near = p, avoid) {
   checkpoint();
@@ -928,7 +1002,7 @@ function startRouteDrag(e) {
   grip.remove();
   const grab = { lat: e.latlng.lat, lon: e.latlng.lng };
   const from = closestOnRoute(grab);
-  // 引っ張っている間、離したときに置かれるものを見せる。カーソルの位置に経由地、つかんだ場所に通行禁止
+  // 引っ張っている間、離したときに置かれるものを見せる。カーソルの位置に経由地、つかんだ場所に通らない場所
   const ghost = L.marker(e.latlng, { icon: icon("", "via"), interactive: false });
   const band = L.polyline([], { color: "#4c3fe0", weight: 2, dashArray: "4 6", interactive: false });
   const preview = L.layerGroup([band, ghost]);
@@ -953,7 +1027,7 @@ function startRouteDrag(e) {
     if (!moved(last)) return; // 動かしていなければ何もしない
     routeDragged = true;
     setTimeout(() => (routeDragged = false));
-    // 順番はつかんだ場所で決め、座標は離した場所にする。つかんだ場所は通行禁止にして、元の道に戻る経路を防ぐ
+    // 順番はつかんだ場所で決め、座標は離した場所にする。つかんだ場所は通らない場所にして、元の道に戻る経路を防ぐ
     addVia({ lat: last.latlng.lat, lon: last.latlng.lng }, grab, from);
   }, { once: true });
 }
@@ -977,10 +1051,10 @@ function pointActions(latlng, name) {
     ["goal", "G", goal ? "ゴールをここに変更" : "ゴールにする", () => setEnd("goal", p)],
   ];
   if (nogos.length < NOGO_MAX) {
-    actions.push(["nogo", "×", "通行禁止にする", () => {
-      // サーバーは地点から半径の2倍以内の通行禁止を外すので、置く前に知らせる
+    actions.push(["nogo", "×", "通らない場所にする", () => {
+      // サーバーは地点から半径の2倍以内の通らない場所を外すので、置く前に知らせる
       if (entries().some((e) => map.distance(latlng, [e.p.lat, e.p.lon]) < NOGO_RADIUS_M * 2)) {
-        return setStatus(`スタート・経由地・ゴールから${NOGO_RADIUS_M * 2}m以内は通行禁止にできません。`, true);
+        return setStatus(`スタート・経由地・ゴールから${NOGO_RADIUS_M * 2}m以内は通らない場所にできません。`, true);
       }
       if (nogos.length >= NOGO_MAX) return; // ボタンを表示したあとで上限に達した場合
       checkpoint();
