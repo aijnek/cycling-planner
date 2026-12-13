@@ -4,30 +4,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>3D走行イメージ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/kan.css">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css">
 <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
 <style>
-  html, body { margin: 0; height: 100%; font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif; color: #1d2433; }
+  /* 色、文字、余白は kan.css (KAN design system) の変数を使う */
+  html, body { margin: 0; height: 100%; font: 14px/1.5 var(--font-body); color: var(--text-body); }
   #map { position: absolute; inset: 0; }
   #panel {
     position: absolute; left: 12px; right: 12px; bottom: 12px; max-width: 720px; margin: 0 auto;
-    background: #fff; border-radius: 10px; box-shadow: 0 2px 12px #0003; padding: 10px 12px;
+    background: var(--canvas); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-lg); padding: 10px 12px;
     display: grid; gap: 6px;
   }
-  #title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #title { font-weight: 500; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  button, select { font: inherit; padding: 4px 10px; border: 1px solid #c9cedb; border-radius: 6px; background: #fff; cursor: pointer; }
-  button#play { min-width: 5.5em; background: #4c3fe0; border-color: #4c3fe0; color: #fff; }
-  #seek { flex: 1; min-width: 160px; }
-  #readout { font-variant-numeric: tabular-nums; color: #4a5266; }
-  #profile { width: 100%; height: 48px; display: block; background: #f6f7f9; border-radius: 6px; cursor: pointer; }
-  #legend { display: flex; gap: 10px; margin-left: auto; font-size: 11.5px; color: #667085; white-space: nowrap; }
+  button, select { font: inherit; color: inherit; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; transition: var(--transition-colors); }
+  button:hover { background: var(--surface-hover); }
+  button#play { min-width: 5.5em; background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  button#play:hover { background: var(--primary-hover); }
+  #seek { flex: 1; min-width: 160px; accent-color: var(--primary); }
+  #readout { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+  #profile { width: 100%; height: 48px; display: block; background: var(--surface-sunken); border-radius: var(--radius-sm); cursor: pointer; }
+  #legend { display: flex; gap: 10px; margin-left: auto; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
   #legend i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; }
-  label { color: #4a5266; }
-  #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: 6px; box-shadow: 0 1px 6px #0003; }
+  label { color: var(--text-muted); }
+  #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: var(--radius-sm); box-shadow: var(--shadow-md); }
   #msg:empty { display: none; }
   /* 道路の種類の凡例はメイン画面と同じく右下に、同じ幅と余白で出す。パネルの横に置く余白がない画面では、下の操作パネルのすぐ上に出す */
-  #roadlegend { position: absolute; right: 10px; bottom: calc(var(--panel-h, 140px) + 22px); box-sizing: border-box; width: 100px; padding: 3px 8px; border-radius: 6px; background: #fffffff0; box-shadow: 0 1px 4px #0004; font-size: 11.5px; line-height: 1.7; }
+  #roadlegend { position: absolute; right: 10px; bottom: calc(var(--panel-h, 140px) + 22px); box-sizing: border-box; width: 100px; padding: 3px 8px; border-radius: var(--radius-sm); background: #fffffff0; box-shadow: var(--shadow-md); font-size: 11.5px; line-height: 1.7; }
   #roadlegend:empty { display: none; }
   @media (min-width: 1000px) { #roadlegend { bottom: 30px; } } /* 地図の出典のすぐ上 */
   /* ズームや回転のボタンはメイン画面と同じく左上に置く。再生中はカメラを毎フレーム動かしていてボタンが効かないので、出さない */
