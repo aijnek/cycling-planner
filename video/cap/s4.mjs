@@ -1,7 +1,7 @@
 import { stage, API, EXPOSE, SCREEN_LINE } from './stage.mjs';
 const S = await stage('s4', { html: EXPOSE([36.683, 138.505, 10]), init: { fn: API, arg: { routeMs: 550 } } });
 const { page } = S;
-await page.evaluate(() => { window.open = () => null; window.prompt = (m, d) => d; HTMLAnchorElement.prototype.click = function () { window.__saved = this.download; }; });
+await page.evaluate(() => { localStorage.setItem('cycling-planner-export-format', 'gpx'); window.open = () => null; window.prompt = (m, d) => d; HTMLAnchorElement.prototype.click = function () { window.__saved = this.download; }; });
 await new Promise((r) => setTimeout(r, 2500));
 await S.place(300, 420);
 await page.evaluate(() => __clock.manual());
@@ -35,10 +35,13 @@ await S.move(B[0] + 170, B[1] + 150, 0.9);
 await S.until(11.7);
 const v3 = await S.box('#view3d');
 await S.move(v3.cx, v3.cy, 0.85); await S.wait(0.1); S.mark('view3d'); await S.click();
-await S.until(13.8);
-S.mark('saveStart');
-const g = await S.box('#gpx'); S.data('gpx', g); S.data('import', imp); S.data('summary', await S.box('#summary')); S.data('view3d', v3);
-await S.move(g.cx, g.cy, 0.7); await S.wait(0.1); S.mark('save'); await S.click(); await S.wait(2.4);
+// ---- 場面6: 書き出しの画面を開き、GPXのまま書き出す
+await S.until(13.3);
+const g = await S.box('#export'); S.data('export', g); S.data('import', imp); S.data('summary', await S.box('#summary')); S.data('view3d', v3);
+await S.move(g.cx, g.cy, 0.55); await S.until(13.95); S.mark('export'); await S.click(); await S.wait(0.1);
+S.data('dialog', await S.box('#exportdlg'));
+const ok = await S.box('#exportok'); S.data('exportok', ok);
+await S.move(ok.cx, ok.cy, 0.4); await S.wait(0.05); S.mark('save'); await S.click(); await S.wait(2.4);
 console.log(await page.evaluate(() => window.__saved));
 console.log(await page.evaluate(() => { localStorage.getItem('cycling-planner-flyover') && 0; return document.getElementById('info').innerText.replace(/\n/g, ' '); }));
 (await import('node:fs')).writeFileSync('data/flyroute.json', await page.evaluate(() => localStorage.getItem('cycling-planner-flyover')));
