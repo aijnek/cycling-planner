@@ -78,7 +78,7 @@ p { margin: 0; }
 .hero-inner { padding: 96px 0 110px; }
 .eyebrow { display: inline-block; margin-bottom: 22px; padding: 4px 14px; border-radius: 999px; background: rgba(255, 255, 255, .14); font-size: 14px; font-weight: 600; letter-spacing: .04em; }
 .hero h1 { font-size: clamp(38px, 6.2vw, 72px); font-weight: 900; line-height: 1.2; text-shadow: 0 2px 24px rgba(0, 0, 0, .35); }
-.lead { max-width: 33em; margin-top: 24px; font-size: clamp(16px, 1.6vw, 18px); color: rgba(255, 255, 255, .9); }
+.lead { max-width: 36em; word-break: auto-phrase; margin-top: 24px; font-size: clamp(16px, 1.6vw, 18px); color: rgba(255, 255, 255, .9); }
 .cta { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 36px; }
 .hero-credit { position: absolute; right: 14px; bottom: 10px; font-size: 11px; color: rgba(255, 255, 255, .7); }
 
