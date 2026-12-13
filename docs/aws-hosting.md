@@ -269,6 +269,11 @@ Claude APIの利用料を左右するのは次の点。
 - Stripe Checkoutで支払い画面を、Customer Portalで解約やカード変更の画面を用意する。どちらも自前で作らない。
 - カード情報はStripeだけが持つ。メールアドレスもStripeの支払い画面で入力され、Stripe側に残る。
 - 契約状態はStripeのWebhookで受け取り、DBを更新する。Webhookを受ける口はAPIのWeb Functionに足す。
+- Webhookはログインなしで外から呼ばれるので、Cognitoの認証では守れない。偽のイベントで契約状態を書き換えられないよう、次を守る。
+  - `Stripe-Signature` ヘッダーをWebhookの署名シークレットで検証する。署名シークレットはほかのAPIキーと同じくParameter StoreかSecrets Managerに置く（7章）
+  - 検証には加工前の本文が要るので、本文をJSONとして読み込む前に検証する
+  - `/api/*` に入れるログイン確認から、Webhookの経路を外す
+- CloudFrontのOAC経由のPOSTで本文のハッシュが必要な場合（2.1で構築時に確認するとした点）、ブラウザからの要求は画面側で付けられるが、Stripeからの要求には付けられずWebhookが届かない。その場合はWebhookだけを別の口（`ApplicationManaged` の別の関数など）で受ける。
 
 ### DB
 
