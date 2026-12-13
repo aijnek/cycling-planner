@@ -14,9 +14,8 @@ body {
 }
 img, video { display: block; max-width: 100%; height: auto; }
 a { color: var(--text-link); text-underline-offset: .18em; text-decoration-thickness: 1px; }
-h1, h2, h3 { font-family: var(--font-display); font-weight: 500; line-height: 1.4; letter-spacing: .02em; color: var(--text-strong); margin: 0; word-break: auto-phrase; text-wrap: balance; }
-/* 小見出しはKANどおりゴシックの太字にする。明朝はヒーローと章のタイトルだけ */
-h3 { font-family: var(--font-body); font-weight: 600; letter-spacing: 0; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; line-height: 1.4; letter-spacing: .02em; color: var(--text-strong); margin: 0; word-break: auto-phrase; text-wrap: balance; }
+h3 { letter-spacing: 0; }
 p { margin: 0; }
 :focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
 
@@ -43,7 +42,7 @@ p { margin: 0; }
   border-bottom: 1px solid var(--border);
 }
 .nav-inner { display: flex; align-items: center; gap: 28px; height: 60px; }
-.brand { display: flex; align-items: center; gap: 10px; color: var(--text-strong); font-family: var(--font-display); font-size: 18px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text-strong); font-family: var(--font-display); font-size: 17px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .brand svg { width: 28px; height: 28px; color: var(--primary); }
 .brand .s { fill: var(--map-start); } .brand .g { fill: var(--map-goal); }
 .nav nav { display: flex; gap: 22px; margin-left: auto; font-size: var(--text-sm); }
@@ -83,7 +82,7 @@ section { padding: 112px 0; }
 .pain-list { list-style: none; margin: 56px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-6); }
 .pain-list li { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
 .pain { flex: 1; padding: 28px 28px 24px; font-weight: 500; color: var(--text-strong); }
-.pain::before { content: "“"; display: block; height: 34px; color: var(--clay-300); font: 500 56px/1 var(--font-display); }
+.pain::before { content: "“"; display: block; height: 34px; color: var(--clay-300); font: 700 56px/1 var(--font-display); }
 .answer { position: relative; padding: 20px 28px 24px 56px; border-top: 1px solid var(--primary-soft-border); background: var(--primary-soft); color: var(--slate-700); font-size: 15px; font-weight: 500; }
 .answer::before {
   content: ""; position: absolute; left: 28px; top: 27px; width: 14px; height: 8px;
@@ -95,7 +94,7 @@ section { padding: 112px 0; }
 .feature.rev { grid-template-columns: 7fr 5fr; }
 .feature.rev .feature-text { order: 2; }
 .feature-text p + p { margin-top: 14px; }
-.num { font-family: var(--font-mono); font-size: var(--text-xs); letter-spacing: var(--tracking-caps); color: var(--accent); }
+.num { font-size: var(--text-xs); font-weight: 600; letter-spacing: var(--tracking-caps); color: var(--accent); }
 .feature h3 { margin: var(--space-2) 0 var(--space-5); font-size: clamp(22px, 2.4vw, 28px); }
 .feature-media { margin: 0; }
 .feature-media img, .more-media img { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-md); background: var(--surface-sunken); }
@@ -142,7 +141,7 @@ details { border-bottom: 1px solid var(--border); }
 details:first-of-type { border-top: 1px solid var(--border); }
 summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 4px; font-weight: 500; color: var(--text-strong); cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }
-summary::after { content: "+"; flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--text-muted); font: 400 16px/1 var(--font-mono); transition: transform var(--duration-base) var(--ease-out); }
+summary::after { content: "+"; flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--text-muted); font: 400 18px/1 var(--font-body); transition: transform var(--duration-base) var(--ease-out); }
 details[open] summary::after { transform: rotate(45deg); }
 details p { padding: 0 4px 24px; color: var(--text-muted); }
 
@@ -153,7 +152,7 @@ details p { padding: 0 4px 24px; color: var(--text-muted); }
 /* フッター */
 .foot { padding: 56px 0 64px; background: var(--night); color: rgba(255, 255, 255, .68); font-size: 13px; line-height: 1.8; }
 .foot a { color: var(--slate-200); }
-.foot-brand { font-family: var(--font-display); font-size: var(--text-md); font-weight: 500; color: #fff; }
+.foot-brand { font-family: var(--font-display); font-size: var(--text-md); font-weight: 700; color: #fff; }
 .foot h2 { margin: var(--space-6) 0 var(--space-2); font-family: var(--font-body); font-size: 13px; font-weight: 600; color: #fff; }
 .foot ul { margin: 0; padding-left: 1.2em; }
 .license { margin-top: var(--space-5); }
