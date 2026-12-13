@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cycling Route Planner | 走る前に峠道を3Dで下見する自転車のルートプランナー</title>
+<meta name="description" content="地点を置くと車の少ない道で自転車のルートを引き、AIへの言葉の依頼で直せます。できたルートは国土地理院の航空写真と地形の上を3Dでたどれます。">
+<meta property="og:title" content="Cycling Route Planner">
+<meta property="og:description" content="走る前に峠道を3Dで下見する自転車のルートプランナー">
+<meta property="og:image" content="img/og.jpg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 24c4-1 5-8 9-8s4 6 8 6 4-9 7-12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="24" r="3" fill="#1a7f37"/><circle cx="28" cy="10" r="3" fill="#cf222e"/></svg>
+      Cycling Route Planner
+    </a>
+    <nav aria-label="ページ内の移動">
+      <a href="#features">特徴</a>
+      <a href="#flow">使い方</a>
+      <a href="#video">紹介動画</a>
+      <a href="#faq">よくある質問</a>
+    </nav>
+    <!-- リンク先は仮。公開時にアプリのURLへ差し替える -->
+    <a class="btn btn-sm" href="#">使ってみる</a>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <video class="hero-bg" src="media/fly-loop.mp4" poster="img/hero-poster.webp" autoplay muted loop playsinline aria-hidden="true"></video>
+  <div class="hero-shade"></div>
+  <div class="wrap hero-inner">
+    <p class="eyebrow">日本の峠と山道を走る人のためのルートプランナー</p>
+    <h1>走る前に<br>峠道を3Dで下見する</h1>
+    <p class="lead">地点を置くと車の少ない道でルートを引き、言葉で頼めばAIが組み直します。できたルートは国土地理院の航空写真と地形の上を3Dでたどれます。</p>
+    <div class="cta">
+      <a class="btn" href="#">使ってみる</a>
+      <a class="btn btn-ghost" href="#video">1分の紹介動画を見る</a>
+    </div>
+  </div>
+  <p class="hero-credit">航空写真、標高、地名: 国土地理院</p>
+</section>
+
+<section class="pains">
+  <div class="wrap">
+    <h2 class="sec-title">ルートづくりでよくある手間</h2>
+    <ul class="pain-list">
+      <li>
+        <p class="pain">受け取ったGPXの一部だけを変えたいのに、引き直すと全体の線が変わってしまう</p>
+        <p class="answer">変えた所の前後だけを計算し直し、残りは元の線のまま保ちます</p>
+      </li>
+      <li>
+        <p class="pain">獲得標高1,500mくらいといった目標に合わせて経由地を何度も置き直す</p>
+        <p class="answer">数字の目安を伝えるとAIが経由地を選び直します</p>
+      </li>
+      <li>
+        <p class="pain">地図の線だけではその峠がどれほどの登りでどんな景色なのか分からない</p>
+        <p class="answer">航空写真と地形の上をルートに沿って3Dで進み、起伏と景色を確かめられます</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section id="features" class="features">
+  <div class="wrap">
+    <h2 class="sec-title">主な特徴</h2>
+
+    <article class="feature">
+      <div class="feature-text">
+        <p class="num">01</p>
+        <h3>走る前に景色と起伏を3Dで確かめる</h3>
+        <p>地図の右上にある「3Dで見る」を押すと、3D地形と航空写真の上をルートに沿って進む映像が開きます。計画中のルートをその場で見られるので、気になる区間は地図に戻って直してから見直せます。</p>
+        <p>標高プロファイルをクリックするとその地点へ移ります。速さ、視点の高さ、起伏の強調も変えられます。</p>
+      </div>
+      <figure class="feature-media">
+        <img src="img/fly-1.webp" alt="3D走行イメージ。航空写真を貼った山あいの道をルートの線が進み、下に標高プロファイルと再生の操作パネルが出ている" loading="lazy" width="1600" height="900">
+      </figure>
+    </article>
+
+    <article class="feature rev">
+      <div class="feature-text">
+        <p class="num">02</p>
+        <h3>地理院の航空写真と日本語の地名で山道を見る</h3>
+        <p>3Dの映像には国土地理院の航空写真と標高データを使っています。ヘアピンカーブの続き方や峠の前後が森の中か開けた尾根かまで写真で分かります。</p>
+        <p>この先3kmのルートの近くにある地名、川、駅、道の駅の名前を地図に出します。ルートから2.5km以内の山、湖、峠、ダムは、山の陰や画面の外にあっても名前を重ねて表示するので、いまどの谷を走っているのかが分かります。</p>
+      </div>
+      <figure class="feature-media">
+        <img src="img/fly-3.webp" alt="3D走行イメージ。横手山の斜面と九十九折りの道に、山の名前が重ねて表示されている" loading="lazy" width="1600" height="900">
+      </figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
+        <p class="num">03</p>
+        <h3>言葉で頼んでルートを直す</h3>
+        <p>「獲得標高を1,500mくらいに」「近くの峠を経由して」「経由地2を外して」のように頼むと、AIが経由地を選んでルートを組み直します。同じ道の往復が増えないように調整します。</p>
+        <p>返事には未舗装の距離や交通量の多い区間など、走る前に知っておきたい点も入ります。峠や林道が通行止めになっていないかは、必要に応じてWebで調べます。</p>
+        <ul class="examples" aria-label="依頼の例">
+          <li>峠を越えてビーナスラインを走りたい。獲得標高は1,500mくらいで</li>
+          <li>峠を1つ入れて</li>
+          <li>交通量の多い国道は避けて</li>
+        </ul>
+      </div>
+      <figure class="feature-media">
+        <img src="img/app-ai.webp" alt="AIへの依頼と返事がサイドパネルに並び、地図に峠を経由する新しいルートが表示された画面" loading="lazy" width="1440" height="900">
+      </figure>
+    </article>
+
+    <article class="feature rev">
+      <div class="feature-text">
+        <p class="num">04</p>
+        <h3>受け取ったGPXの一部だけを変える</h3>
+        <p>GPXを取り込むと元の線形をそのまま保ちます。マーカーや線をドラッグしたり、AIに頼んだりして変えた所は、その前後だけを計算し直します。</p>
+        <p>自分で引いたルートも「ベースとして保存」で同じ扱いにできます。以後の変更は動かした場所の周りに収まり、ほかの区間は動きません。</p>
+      </div>
+      <figure class="feature-media">
+        <img src="img/gpx-edit.webp" alt="取り込んだGPXのルートのうち、途中の一部だけが別の道に引き直された地図" loading="lazy" width="1440" height="900">
+      </figure>
+    </article>
+  </div>
+</section>
+
+<section id="flow" class="flow">
+  <div class="wrap">
+    <h2 class="sec-title">使い方の流れ</h2>
+    <ol class="steps">
+      <li>
+        <h3>地点を置く</h3>
+        <p>地図をクリックするか場所を検索して、スタートとゴールを置きます。交通量の少ない道を優先し、トンネルを避けたルートがすぐに出ます。</p>
+      </li>
+      <li>
+        <h3>直す</h3>
+        <p>マーカーや線をドラッグするか、通らせたくない所に通行禁止の印を置くか、AIに言葉で頼んで直します。</p>
+      </li>
+      <li>
+        <h3>3Dで確かめる</h3>
+        <p>「3Dで見る」で景色と起伏を見ます。気になる所があれば地図に戻って直します。</p>
+      </li>
+      <li>
+        <h3>GPXで持ち出す</h3>
+        <p>GPXで保存し、GPXを読めるサイクルコンピューターやスマートフォンのアプリで走ります。</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="more">
+  <div class="wrap">
+    <h2 class="sec-title">そのほかの機能</h2>
+    <div class="more-layout">
+      <ul class="more-list">
+        <li>
+          <h3>車の少ない道を最初から選ぶ</h3>
+          <p>日本の山道や峠を走る前提の設定で、交通量の少ない道を優先し、トンネルを避けます。歩道、登山道、階段は通りません。避け方の強さはAIへの依頼で変えられます。</p>
+        </li>
+        <li>
+          <h3>通行禁止の印</h3>
+          <p>地図に半径50mの通行禁止を置くと、そこを避けて引き直します。ルートの線をドラッグしたときも、つかんだ場所を通行禁止にして元の道に戻らない経路を選びます。</p>
+        </li>
+        <li>
+          <h3>逆順</h3>
+          <p>スタートとゴールを入れ替えて逆向きのルートにします。取り込んだ線は逆向きにたどり、一方通行を逆走する所だけを計算し直します。</p>
+        </li>
+        <li>
+          <h3>標高プロファイルと地図の連動</h3>
+          <p>標高プロファイルをなぞると、地図にその位置が出ます。距離、獲得標高、トンネル、未舗装、幹線道路の距離も一緒に表示します。</p>
+        </li>
+        <li>
+          <h3>元に戻す、やり直す</h3>
+          <p>ドラッグやAIでの変更は ⌘Z / Ctrl+Z で戻せます。</p>
+        </li>
+        <li>
+          <h3>進行方向の矢印</h3>
+          <p>ルートの線に進む向きを示す矢印が出ます。同じ道を往復する区間では、行きと帰りの矢印が線の左右に分かれます。</p>
+        </li>
+        <li>
+          <h3>名前をGPXに残す</h3>
+          <p>ルート名、経由地の位置、地点の名前をGPXに保存します。取り込み直すと元の名前と経由地に戻ります。</p>
+        </li>
+      </ul>
+      <div class="more-media">
+        <figure>
+          <img src="img/nogo.webp" alt="諏訪湖の北岸に番号付きの通行禁止の印が2つ置かれ、ルートがそれを避けている地図" loading="lazy" width="1440" height="900">
+          <figcaption>通行禁止の印を置くと、そこを避けて引き直します</figcaption>
+        </figure>
+        <figure>
+          <img src="img/app-route.webp" alt="標高プロファイルの17.4km地点を指すと、地図のルート上にも同じ位置の印が出ている画面" loading="lazy" width="1440" height="900">
+          <figcaption>標高プロファイルで指した位置が地図にも出ます</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="video" class="video">
+  <div class="wrap">
+    <h2 class="sec-title">1分でわかる紹介動画</h2>
+    <p class="sec-lead">スタートとゴールを置いてからAIに峠を経由させ、受け取ったGPXを一部だけ直して3Dで下見するまでの流れです。</p>
+    <div class="video-frame">
+      <video src="media/intro.mp4" poster="img/intro-poster.webp" controls preload="none" playsinline></video>
+    </div>
+  </div>
+</section>
+
+<section id="faq" class="faq">
+  <div class="wrap narrow">
+    <h2 class="sec-title">よくある質問</h2>
+    <details>
+      <summary>どの地域で使えますか</summary>
+      <p>現在は日本国内のルートに対応しています。経路計算の地図データ、航空写真、標高、地名に日本向けのデータを使っています。</p>
+    </details>
+    <details>
+      <summary>どの機器で走れますか</summary>
+      <p>GPXファイルを読み込めるサイクルコンピューターやスマートフォンのアプリで使えます。</p>
+    </details>
+    <details>
+      <summary>登山道や歩道を通ることはありますか</summary>
+      <p>歩道、登山道、階段は通りません。舗装されていない林道は通ることがあり、その距離を「未舗装」として表示します。</p>
+    </details>
+    <details>
+      <summary>AIにはどんな頼み方ができますか</summary>
+      <p>距離や獲得標高の目安、経由したい峠や道路、外したい経由地、避けたい道やトンネルなどを、ふだんの言葉で伝えられます。AIは経由地や通行禁止の印を置き直してルートを引き、変えた内容と走る前の注意点を返します。</p>
+    </details>
+    <details>
+      <summary>料金はかかりますか</summary>
+      <p>未定です。決まったらこのページに載せます。</p>
+    </details>
+  </div>
+</section>
+
+<section class="closing">
+  <div class="wrap">
+    <h2>次に走る峠を下見してみる</h2>
+    <a class="btn" href="#">使ってみる</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p class="foot-brand">Cycling Route Planner</p>
+    <h2>利用しているデータとソフトウェア</h2>
+    <ul>
+      <li>地図と経路のデータ: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors（ODbL）</li>
+      <li>経路計算: <a href="https://github.com/abrensch/brouter">BRouter</a></li>
+      <li>航空写真、標高タイル、住所検索、3Dの地名: <a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>（地理院タイル、最適化ベクトルタイル）</li>
+      <li>航空写真を縮小した範囲の衛星画像: Landsat8画像（GSI,TSIC,GEO Grid/AIST）、Landsat8画像（courtesy of the U.S. Geological Survey）、海底地形（GEBCO）</li>
+      <li>3Dの表示: <a href="https://maplibre.org/">MapLibre GL JS</a></li>
+      <li>場所の検索: Nominatim</li>
+    </ul>
+    <p class="license">ソースコードは <a href="https://github.com/aijnek/cycling-planner">GitHub</a> で公開しています（MITライセンス）。</p>
+  </div>
+</footer>
+
+<script>
+  // 動きを減らす設定の人には背景の映像を止め、静止画だけを見せる
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const v = document.querySelector(".hero-bg");
+    v.removeAttribute("autoplay"); v.pause();
+  }
+</script>
+</body>
+</html>
