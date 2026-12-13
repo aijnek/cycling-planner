@@ -167,7 +167,7 @@
   .leaflet-container { font-family: var(--font-body); }
   /* 地図の操作ボタンもほかのボタンと同じ線と角の丸みにする */
   .leaflet-container .leaflet-bar, .leaflet-container .leaflet-control-layers { border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); overflow: hidden; }
-  .leaflet-container .leaflet-bar a { color: var(--text-body); }
+  .leaflet-container .leaflet-bar a:not(.leaflet-disabled) { color: var(--text-body); } /* 押せないボタンはLeafletの薄い色のままにする */
   .route-hit { cursor: grab; }
   #map.placing { cursor: none; } /* 次に置く地点のマーカーをカーソルの代わりに見せる */
   .leaflet-marker-draggable { cursor: grab; }
