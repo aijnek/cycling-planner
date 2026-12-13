@@ -253,7 +253,7 @@
   <p class="hint" id="unknownnote" hidden></p>
   <div id="profrow">
     <div id="profwrap">
-      <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><clipPath id="profile-clip"><path id="profile-area"/></clipPath><g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g><g id="profile-sel" fill="#1d24331f"></g><path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><g id="profile-pois" stroke-width="2"></g><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
+      <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><clipPath id="profile-clip"><path id="profile-area"/></clipPath><g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g><g id="profile-sel" fill="#1d24331f"></g><rect id="profile-hover" fill="#1d24331f" y="0" height="100" style="display: none"/><path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><g id="profile-pois" stroke-width="2"></g><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
       <span id="profile-tip"></span>
     </div>
     <div id="climbs" hidden>
@@ -748,6 +748,19 @@ function climbPoints(c) {
 // 選んだ区間が入るように地図を動かす。短い区間で拡大しすぎてルートのどこか分からなくならないよう、周りの道が見える縮尺までにとどめる
 const SEL_FIT = { padding: [40, 40], maxZoom: 14 };
 
+// 一覧の行にカーソルを載せている上り区間を、選んだときと同じ見た目で地図と標高プロファイルに示す。iを省くと消す
+const climbHover = L.polyline([], { color: "#ff8a00", weight: 16, opacity: 0.55, interactive: false });
+
+function hoverClimb(i) {
+  const c = i !== selClimb && prof?.climbs[i];
+  $("profile-hover").style.display = c ? "" : "none";
+  if (!c) return climbHover.remove();
+  const X = (d) => (d / prof.xs.at(-1)) * 600;
+  $("profile-hover").setAttribute("x", X(c.from));
+  $("profile-hover").setAttribute("width", Math.max(1, X(c.to) - X(c.from)));
+  climbHover.setLatLngs(climbPoints(c)).addTo(map).bringToBack();
+}
+
 function selectClimb(i) {
   selClimb = selClimb === i ? null : i;
   selRoad = null;
@@ -781,6 +794,7 @@ function drawRoadLegend() {
 
 function drawProfile() {
   showAt();
+  hoverClimb();
   $("legend").hidden = $("climbs").hidden = !prof;
   if (!view) return;
   const shape = view.drawProfile(prof, route?.pois);
@@ -815,12 +829,14 @@ function drawProfile() {
     const tr = document.createElement("tr");
     tr.tabIndex = 0;
     tr.setAttribute("aria-selected", String(i === selClimb));
-    tr.title = "地図と標高プロファイルでこの区間を示します";
+    tr.title = "クリックでこの区間を拡大します";
     const km = (m) => `${(m / 1000).toFixed(1)} km`;
     for (const text of [i + 1, km(c.from), km(c.to - c.from), `${fmt(Math.round(c.gain))} m`, `${c.avg.toFixed(1)}%`, `${Math.round(c.max)}%`]) {
       tr.insertCell().textContent = text;
     }
     tr.onclick = () => selectClimb(i);
+    tr.onpointerenter = (e) => e.pointerType === "mouse" && hoverClimb(i);
+    tr.onpointerleave = () => hoverClimb();
     tr.onkeydown = (e) => {
       if (e.key !== "Enter" && e.key !== " ") return;
       e.preventDefault();
