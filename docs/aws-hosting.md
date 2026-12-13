@@ -38,7 +38,8 @@
 | ログイン | Cognito | AIへの依頼に費用がかかるため、公開するなら必須 |
 | ルートの保存 | なし | ブラウザ内に置く。サーバー側には持たない |
 | 地図タイル・地名検索 | Amazon Location Service | 4章 |
-| 秘密情報 | SSM Parameter Store（SecureString）またはSecrets Manager | APIキーを置く場合 |
+| Claudeの認証 | Workload Identity Federation（WIF） | APIの実行ロールで認証し、APIキーを持たない（3章） |
+| 秘密情報 | SSM Parameter Store（SecureString）またはSecrets Manager | WIFを使わずAPIキーにする場合や、StripeのWebhookの署名シークレット（11章）を置く場合 |
 | 回数制限 | CloudFrontのWAF（IP単位のレート制限） | 4章7項 |
 
 CloudFrontは定額プランのFree（月額0ドル、100万リクエストと100GBまで）を使う。WAFのIP単位のレート制限、Route 53のホストゾーン、証明書が含まれ、超過しても追加料金はかからない（[CloudFront flat-rate pricing plans](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html)）。
@@ -110,13 +111,46 @@ AWS経由にするか、Anthropicへ直接つなぐかで、使える機能が�
 
 | 接続先 | ウェブ検索 | 拒否時の自動フォールバック | 認証 |
 |---|---|---|---|
-| Anthropic API（現在） | 使える | 使える | APIキーをSecrets Managerに保管 |
+| Anthropic API（現在） | 使える | 使える | WIF（第1候補）またはAPIキー |
 | Claude Platform on AWS | 使える | 未確認（SDK側の仕組みで代替） | AWSの認証 |
 | Amazon Bedrock | 使えない | 使えない | IAMロール |
 
 - 現在のコードは、ウェブ検索（`web_search_20260318`）とサーバー側のフォールバック（`fallbacks: "default"`）を使っている。Bedrockへ移すとウェブ検索の機能がなくなり、フォールバックはSDKのミドルウェアに書き換える必要がある。
 - ウェブ検索を残すなら、Anthropic APIのままにするか、Claude Platform on AWSを選ぶ。
 - 上の表はClaude Codeに同梱された資料（2026-11時点）による。移行時に公式ドキュメントで再確認する。
+
+### Anthropic APIの認証
+
+APIキーは使わず、Workload Identity Federation（WIF）を第1候補にする。APIのWeb Functionの実行ロール（IAMロール）が、AWSのSTSから署名付きのトークン（JWT）を受け取り、それをAnthropicの短期間のアクセストークンに交換する。保管や更新の必要な秘密情報がなくなる（[Authentication](https://platform.claude.com/docs/en/manage-claude/authentication)、[Use WIF with AWS](https://platform.claude.com/docs/en/manage-claude/wif-providers/aws)、2026-12-13に確認）。
+
+AWS側の準備
+
+- IAMの「Account settings」で「Outbound web identity federation」を有効にする。既定では無効で、無効のままだとトークンの取得が `OutboundWebIdentityFederationDisabledException` で失敗する。
+- 同じ画面に出るアカウント固有の発行元URL（`https://<uuid>.tokens.sts.global.api.aws`）を控える。
+- APIの実行ロールに `sts:GetWebIdentityToken` を許可する。
+
+Anthropic側の準備（Claude Consoleで組織の管理者が行う）
+
+- 「Connect workload」でAWSを選ぶと、次の3つがまとめて作られる。
+  - サービスアカウント（`svac_...`）: 人ではない利用者。メールアドレスもログインも持たない
+  - 発行元（`fdis_...`）: 上で控えたSTSの発行元URLを登録する
+  - ルール（`fdrl_...`）: トークンの `sub`（呼び出し元のロールのARN）がAPIの実行ロールと一致し、`aud` が `https://api.anthropic.com` のときだけ、サービスアカウントとして認める。ARNは前方一致なので、ロール名まで正確に書く
+- サービスアカウントを、使うワークスペースのメンバーにしておく。
+
+アプリ側の変更
+
+- STSの `GetWebIdentityToken`（audienceは `https://api.anthropic.com`、署名はRS256）でトークンを取得する関数を作り、SDKの資格情報として渡す。SDKは期限が近づくとこの関数を呼び直してトークンを更新する。STSはリージョンのエンドポイントを使う（東京なら `ap-northeast-1`）。
+- 環境変数として、ルールID（`ANTHROPIC_FEDERATION_RULE_ID`）、組織ID（`ANTHROPIC_ORGANIZATION_ID`）、サービスアカウントID（`ANTHROPIC_SERVICE_ACCOUNT_ID`）、必要ならワークスペースID（`ANTHROPIC_WORKSPACE_ID`）をリビジョンに設定する。いずれも秘密情報ではない。
+- 依存にAWS SDKのSTSクライアントが加わる。公式の手順にはPythonの例しかないので、TypeScript（Node）のSDKで取得関数を渡す書き方は実装時に確認する。
+- `ANTHROPIC_API_KEY` が設定されているとWIFより優先され、WIFが使われない。WIFに切り替えたら、実行環境からこの変数を消す。
+
+注意点
+
+- 交換に失敗すると、理由によらず401の `authentication_error`（`Authentication failed`）が返る。原因はConsoleの認証履歴で確認する。よくある原因は、登録した発行元URLとトークンの `iss` の不一致。
+- 発行されるアクセストークンの有効期間は、ルールの `token_lifetime_seconds`（ウィザードの既定は600秒）と、元のJWTの残り時間の2倍のうち短いほう。
+- 安全性はAWS側の資格情報に依存する。実行ロールに `sts:GetWebIdentityToken` を与える範囲は、このWeb Functionだけにする。
+
+APIキーは第2候補とする。WIFの設定がうまくいかない場合や、AWS以外の環境（2.3のEC2など）で一時的に動かす場合に使う。その場合はキーをParameter StoreのSecureStringかSecrets Managerに置き、実行ロールで起動時に読む。
 
 ### モデル名の指定
 
@@ -200,7 +234,7 @@ EFSで共有する方法は、LambdaをVPCに入れる必要があり、この�
 | BRouter（案1: Lambda） | 0円 | 1回7秒、2GBとして月4.2万GB秒。従来のLambdaの無料枠（月40万GB秒）に収まる |
 | BRouter（案2: Lightsail） | 約1,800円 | 2GBプラン、IPv4付きで月12ドル |
 | BRouterのイメージ（ECR） | 約10円 | 1GB未満 |
-| 秘密情報 | 0〜60円 | Parameter Store（標準）なら0円、Secrets Managerなら1件0.40ドル |
+| 秘密情報 | 0〜60円 | WIFならClaude用は不要。置く場合はParameter Store（標準）なら0円、Secrets Managerなら1件0.40ドル |
 | Cognito | 0円 | 月1万人までは無料枠 |
 | Amazon Location Service | 利用量しだい | 地図表示と場所検索の従量課金。4章1項の置き換え先を決めてから見積もる |
 | Claude API | 利用量しだい | 費用の大半はここになる |
@@ -219,7 +253,7 @@ Claude APIの利用料を左右するのは次の点。
 
 ## 7. セキュリティとプライバシー
 
-- APIキーはParameter StoreのSecureStringかSecrets Managerに置き、APIの実行ロールで起動時に読む。コードやリビジョンの環境変数に直接書かない。
+- Claudeの認証はWIFにし、APIキーを持たない（3章）。APIキーを使う場合は、Parameter StoreのSecureStringかSecrets Managerに置き、APIの実行ロールで起動時に読む。コードやリビジョンの環境変数に直接書かない。
 - APIのWeb Functionのエンドポイントは `IamAuth` にし、CloudFrontのOACで署名した要求だけを受ける。`ApplicationManaged` にするとCloudFrontとWAFを通らない直接の要求を受けてしまう。
 - BRouterは誰でも呼べる状態にしない。案1では関数URLを `AWS_IAM` 認証にしてAPIの実行ロールだけに許可し、案2ではHTTPSとトークンの確認を入れる。
 - 入力検証（地点数、緯度経度、メッセージ長、本文サイズ上限）は `server.js` に実装済み。
@@ -240,6 +274,7 @@ Claude APIの利用料を左右するのは次の点。
 1. `server.js` の待ち受けアドレスとBRouterの接続先を環境変数で変えられるようにし、画面の配信をNodeから切り離す。
 2. BRouterのイメージ（Lambda Web Adapter入り）を作り、Lambdaに置いて起動直後の待ち時間を測る。許容できなければ2.1の案2にする。
 3. APIをLambda Web Functionsに置き、CloudFront（定額プランのFree）、S3、WAFのレート制限をつなぐ。ストリーミングのタイムアウトを確認する。
+   Claudeの認証はWIFで設定する（3章）。
 4. データを配布物に含める定期ジョブを作る（5章）。
 5. 地図タイルと地名検索を置き換える。
 6. ログインと回数制限を入れる。
@@ -270,7 +305,7 @@ Claude APIの利用料を左右するのは次の点。
 - カード情報はStripeだけが持つ。メールアドレスもStripeの支払い画面で入力され、Stripe側に残る。
 - 契約状態はStripeのWebhookで受け取り、DBを更新する。Webhookを受ける口はAPIのWeb Functionに足す。
 - Webhookはログインなしで外から呼ばれるので、Cognitoの認証では守れない。偽のイベントで契約状態を書き換えられないよう、次を守る。
-  - `Stripe-Signature` ヘッダーをWebhookの署名シークレットで検証する。署名シークレットはほかのAPIキーと同じくParameter StoreかSecrets Managerに置く（7章）
+  - `Stripe-Signature` ヘッダーをWebhookの署名シークレットで検証する。署名シークレットはParameter StoreかSecrets Managerに置く（7章）
   - 検証には加工前の本文が要るので、本文をJSONとして読み込む前に検証する
   - `/api/*` に入れるログイン確認から、Webhookの経路を外す
 - CloudFrontのOAC経由のPOSTで本文のハッシュが必要な場合（2.1で構築時に確認するとした点）、ブラウザからの要求は画面側で付けられるが、Stripeからの要求には付けられずWebhookが届かない。その場合はWebhookだけを別の口（`ApplicationManaged` の別の関数など）で受ける。
