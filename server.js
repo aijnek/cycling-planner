@@ -1275,7 +1275,7 @@ const server = http.createServer(async (req, res) => {
     } else if (req.method === "GET" && req.url.split("?")[0] === "/flyover") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(await readFile(new URL("./flyover.html", import.meta.url)));
-    } else if (req.method === "GET" && ["/fit.js", "/grade.js", "/route-view.js"].includes(req.url)) {
+    } else if (req.method === "GET" && ["/fit.js", "/grade.js", "/route-view.js", "/terrain.js", "/map3d.js"].includes(req.url)) {
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
       res.end(await readFile(new URL(`.${req.url}`, import.meta.url)));
     } else if (req.method === "GET" && req.url === "/kan.css") {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>3D走行イメージ</title>
+<title>3D試走</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&display=swap">
@@ -14,32 +14,39 @@
   /* 色、文字、余白は kan.css (KAN design system) の変数を使う */
   html, body { margin: 0; height: 100%; font: 14px/1.5 var(--font-body); color: var(--text-body); }
   #map { position: absolute; inset: 0; }
+  /* 操作パネルは地図を隠さないよう小さくする。標高プロファイルが位置を動かすつまみを兼ね、その下に再生ボタン、現在地の数値、勾配の色の凡例を1行で並べる */
   #panel {
-    position: absolute; left: 12px; right: 12px; bottom: 12px; max-width: 720px; margin: 0 auto;
-    background: var(--canvas); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-lg); padding: 10px 12px;
+    position: absolute; left: 12px; right: 12px; bottom: 12px; max-width: 640px; margin: 0 auto;
+    background: var(--canvas); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-lg); padding: 8px 10px;
     display: grid; gap: 6px;
   }
-  #title { font-weight: 500; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  button, select { font: inherit; color: inherit; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; transition: var(--transition-colors); }
-  button:hover { background: var(--surface-hover); }
-  button#play { min-width: 5.5em; background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-  button#play:hover { background: var(--primary-hover); }
-  #seek { flex: 1; min-width: 160px; accent-color: var(--primary); }
-  #readout { font-variant-numeric: tabular-nums; color: var(--text-muted); }
-  #profile { width: 100%; height: 48px; display: block; background: var(--surface-sunken); border-radius: var(--radius-sm); cursor: pointer; }
-  #legend { display: flex; gap: 10px; margin-left: auto; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
-  #legend i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; }
-  label { color: var(--text-muted); }
-  #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: var(--radius-sm); box-shadow: var(--shadow-md); }
+  .row { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
+  #play { font: inherit; min-width: 5.5em; padding: 2px 10px; border: 1px solid var(--primary); border-radius: var(--radius-sm); background: var(--primary); color: var(--on-primary); cursor: pointer; transition: var(--transition-colors); }
+  #play:hover { background: var(--primary-hover); }
+  #readout { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-muted); white-space: nowrap; }
+  #profile { width: 100%; height: 44px; display: block; background: var(--surface-sunken); border-radius: var(--radius-sm); cursor: pointer; touch-action: none; }
+  /* SVGは押しただけでもブラウザの枠が付くので、キーボードで選んだときだけ枠を出す */
+  #profile:focus { outline: none; }
+  #profile:focus-visible { box-shadow: var(--focus-ring); }
+  #legend { display: flex; gap: 8px; margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+  #legend i { display: inline-block; width: 9px; height: 9px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; }
+  /* お知らせは、左上のボタンと右上の全体の地図の間に出す */
+  #msg { position: absolute; top: 12px; left: 50px; right: calc(var(--mini) + 24px); width: fit-content; margin: 0 auto; background: #fffffff0; padding: 6px 12px; border-radius: var(--radius-sm); box-shadow: var(--shadow-md); }
   #msg:empty { display: none; }
   /* 道路の種類の凡例はメイン画面と同じく右下に、同じ幅と余白で出す。パネルの横に置く余白がない画面では、下の操作パネルのすぐ上に出す */
-  #roadlegend { position: absolute; right: 10px; bottom: calc(var(--panel-h, 140px) + 22px); box-sizing: border-box; width: 100px; padding: 3px 8px; border-radius: var(--radius-sm); background: #fffffff0; box-shadow: var(--shadow-md); font-size: 11.5px; line-height: 1.7; }
+  #roadlegend { position: absolute; right: 10px; bottom: calc(var(--panel-h, 100px) + 22px); box-sizing: border-box; width: 100px; padding: 3px 8px; border-radius: var(--radius-sm); background: #fffffff0; box-shadow: var(--shadow-md); font-size: 11.5px; line-height: 1.7; }
   #roadlegend:empty { display: none; }
   @media (min-width: 1000px) { #roadlegend { bottom: 30px; } } /* 地図の出典のすぐ上 */
   /* ズームや回転のボタンはメイン画面と同じく左上に置く。再生中はカメラを毎フレーム動かしていてボタンが効かないので、出さない */
   body.playing .maplibregl-ctrl-top-left { display: none; }
   #roadlegend i { display: inline-block; width: 18px; margin-right: 5px; border-top-width: 4px; vertical-align: middle; }
+  /* ルート全体の小さな地図。北を上にして右上に出し、いまの位置と見ている向きを示す */
+  :root { --mini: clamp(110px, 16vw, 180px); }
+  #mini { position: absolute; top: 10px; right: 10px; width: var(--mini); aspect-ratio: 1; border: 2px solid #fff; border-radius: var(--radius-card); box-shadow: var(--shadow-md); overflow: hidden; pointer-events: none; }
+  /* いまの位置の丸 (::after) と、見ている向きに広がる扇形 (::before) */
+  .here { width: 14px; height: 14px; }
+  .here::after { content: ""; position: absolute; inset: 0; box-sizing: border-box; border-radius: 50%; background: #1d2433; border: 2px solid #fff; box-shadow: 0 0 2px #0008; }
+  .here::before { content: ""; position: absolute; left: 50%; bottom: 50%; width: 32px; height: 28px; margin-left: -16px; clip-path: polygon(50% 100%, 0 0, 100% 0); background: linear-gradient(#1d243340, #1d2433d0); }
   #landmarks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   #landmarks.hidden { visibility: hidden; }
   .landmark {
@@ -64,14 +71,11 @@
 <body>
 <div id="map"></div>
 <div id="landmarks"></div>
+<div id="mini"></div>
 <div id="roadlegend"></div>
 <p id="msg"></p>
 <div id="panel">
-  <div class="row" style="justify-content: space-between">
-    <span id="title"></span>
-    <span id="readout"></span>
-  </div>
-  <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル">
+  <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" tabindex="0" role="slider" aria-label="位置" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
     <clipPath id="profile-clip"><path id="profile-area"/></clipPath>
     <g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g>
     <path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
@@ -80,35 +84,21 @@
   </svg>
   <div class="row">
     <button id="play">再生</button>
-    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="位置">
-    <label>速さ <select id="speed">
-      <option value="100">ゆっくり</option>
-      <option value="200" selected>ふつう</option>
-      <option value="400">速い</option>
-    </select></label>
-    <label>視点 <select id="view">
-      <option value="low">低め</option>
-      <option value="mid" selected>ふつう</option>
-      <option value="high">高め</option>
-    </select></label>
-    <label>起伏 <select id="exag">
-      <option value="1">等倍</option>
-      <option value="1.5" selected>1.5倍</option>
-      <option value="2">2倍</option>
-    </select></label>
+    <span id="readout"></span>
     <span id="legend"></span>
   </div>
 </div>
 <script type="module">
 import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
 import { profileOf, drawProfile, gradeAt, GRADE_LEGEND, roadStyle, roadLegendRows, POI_KINDS, poiHtml } from "/route-view.js";
+import { addGsiDemProtocol, demMeters, GSI, PHOTO_SOURCE, DEM_SOURCE, EXAGGERATION, SKY } from "/terrain.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("ja-JP");
 
 // ---- ルートの読み込み ----
 // ?wp=緯度,経度;緯度,経度... があれば、その地点を通るルートをメイン画面の既定の条件で計算する。
-// なければメイン画面の「フライオーバー」ボタンがlocalStorageに置いたルートを使い、それもないか ?sample なら林道鋸山線のサンプルを出す
+// なければメイン画面の「3D試走」ボタンがlocalStorageに置いたルートを使い、それもないか ?sample なら林道鋸山線のサンプルを出す
 let loadError = ""; // ?wp= のルートを計算できず、別のルートを出しているときの説明。画面上部に出したままにする
 async function loadRoute() {
   const q = new URLSearchParams(location.search);
@@ -138,7 +128,7 @@ async function loadRoute() {
 }
 
 const { name, coords, road, pois, eleSource } = await loadRoute(); // coords: [[lat, lon, ele]]、eleSource: 標高の出所 (server.jsのele_source)、road: 道路の種類の区間 [{from, to: coordsの番号, kinds}]、pois: 補給・休憩地点
-$("title").textContent = name || "ルート";
+if (name) document.title = `${name} | 3D試走`; // ルートの名前は画面には出さず、タブの名前にする
 
 // ルートの線はメイン画面と同じく道路の種類で塗り分ける。道路の情報がなければ (サンプルや古いタブから開いたとき) 一般道の色の1本の線にする
 const routeLine = {
@@ -199,38 +189,7 @@ const offset = (p, brg, dist) => {
 };
 
 // ---- 地図 ----
-// 地理院の標高タイル (dem_png) を、MapLibreが読めるTerrarium形式に変換する
-maplibregl.addProtocol("gsidem", async (params, abort) => {
-  const url = params.url.replace("gsidem://", "https://");
-  const res = await fetch(url, { signal: abort.signal });
-  if (res.status === 404) { // 海などタイルがない所は標高0mの平らな地形にする
-    const flat = new OffscreenCanvas(256, 256), fctx = flat.getContext("2d");
-    fctx.fillStyle = "rgb(128,0,0)";
-    fctx.fillRect(0, 0, 256, 256);
-    return { data: await createImageBitmap(flat) };
-  }
-  if (!res.ok) throw new Error(`標高タイルを取得できません (${res.status})`);
-  const img = await createImageBitmap(await res.blob());
-  const canvas = new OffscreenCanvas(img.width, img.height);
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0);
-  const data = ctx.getImageData(0, 0, img.width, img.height);
-  const px = data.data;
-  for (let i = 0; i < px.length; i += 4) {
-    const v = px[i] * 65536 + px[i + 1] * 256 + px[i + 2];
-    // 2^23 は「値なし」、それより大きい値は負の標高
-    let h = v === 8388608 ? 0 : (v > 8388608 ? v - 16777216 : v) * 0.01;
-    h += 32768;
-    px[i] = Math.floor(h / 256);
-    px[i + 1] = Math.floor(h) % 256;
-    px[i + 2] = Math.floor((h - Math.floor(h)) * 256);
-    px[i + 3] = 255;
-  }
-  ctx.putImageData(data, 0, 0);
-  return { data: await createImageBitmap(canvas) };
-});
-
-const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>';
+addGsiDemProtocol(maplibregl); // 地理院の標高タイルを地形として読む (terrain.js)
 
 // ---- 地名 ----
 // 地理院の最適化ベクトルタイルの注記 (https://github.com/gsi-cyberjapan/optimal_bvmap) を使う。
@@ -368,8 +327,7 @@ async function demElevation(lat, lon) {
   const data = await demTile(z, Math.floor(fx), Math.floor(fy));
   if (!data) return null;
   const k = (Math.floor((fy % 1) * 256) * 256 + Math.floor((fx % 1) * 256)) * 4, px = data.data;
-  const v = px[k] * 65536 + px[k + 1] * 256 + px[k + 2];
-  return v === 8388608 ? null : (v > 8388608 ? v - 16777216 : v) * 0.01;
+  return demMeters(px[k], px[k + 1], px[k + 2]);
 }
 
 async function loadLandmarks() {
@@ -478,14 +436,8 @@ const map = new maplibregl.Map({
   style: {
     version: 8,
     sources: {
-      photo: {
-        type: "raster", tileSize: 256, maxzoom: 18, attribution: GSI,
-        tiles: ["https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg"],
-      },
-      dem: {
-        type: "raster-dem", tileSize: 256, maxzoom: 14, encoding: "terrarium", attribution: GSI,
-        tiles: ["gsidem://cyberjapandata.gsi.go.jp/xyz/dem_png/{z}/{x}/{y}.png"],
-      },
+      photo: PHOTO_SOURCE,
+      dem: DEM_SOURCE,
       gsivt: {
         type: "vector", minzoom: 4, maxzoom: 16, attribution: '<a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank">国土地理院最適化ベクトルタイル</a>',
         tiles: ["pmtiles://https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/optimal_bvmap-v1.pmtiles/{z}/{x}/{y}"],
@@ -517,14 +469,42 @@ const map = new maplibregl.Map({
       },
     ],
     glyphs: "https://gsi-cyberjapan.github.io/optimal_bvmap/glyphs/{fontstack}/{range}.pbf",
-    terrain: { source: "dem", exaggeration: 1.5 },
-    sky: {
-      "sky-color": "#8cc0ee", "horizon-color": "#dfeaf3", "fog-color": "#dfeaf3",
-      "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.75, "atmosphere-blend": 0,
-    },
+    terrain: { source: "dem", exaggeration: EXAGGERATION },
+    sky: SKY,
   },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-left");
+
+// ---- ルート全体の地図 ----
+// 北を上にした2Dの地図にルート全体を収め、いまの位置と見ている向きを出す。3Dの映像だけでは分かりにくい方角と、全体のどこにいるかを示す
+const routeBounds = coords.reduce((b, [la, lo]) => b.extend([lo, la]), new maplibregl.LngLatBounds());
+const mini = new maplibregl.Map({
+  container: "mini",
+  bounds: routeBounds,
+  fitBoundsOptions: { padding: 14 },
+  interactive: false,
+  attributionControl: false, // 出典は下の地図と同じ国土地理院
+  style: {
+    version: 8,
+    sources: {
+      pale: { type: "raster", tileSize: 256, maxzoom: 18, tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"] },
+      route: { type: "geojson", data: routeLine },
+      ends: { type: "geojson", data: { type: "FeatureCollection", features: [[coords.at(-1), "#cf222e"], [coords[0], "#1a7f37"]].map(([[la, lo], color]) => ({ type: "Feature", properties: { color }, geometry: { type: "Point", coordinates: [lo, la] } })) } },
+    },
+    layers: [
+      { id: "pale", type: "raster", source: "pale" },
+      { id: "route-casing", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 5 } },
+      { id: "route", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 2.5 } },
+      { id: "ends", type: "circle", source: "ends", paint: { "circle-radius": 4, "circle-color": ["get", "color"], "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } },
+    ],
+  },
+});
+mini.on("resize", () => mini.fitBounds(routeBounds, { padding: 14, animate: false }));
+const hereEl = document.createElement("div");
+hereEl.className = "here";
+const here = new maplibregl.Marker({ element: hereEl, rotationAlignment: "map" }).setLngLat([start[1], start[0]]).addTo(mini);
+// 手で地図を回したときも、見ている向きに合わせる
+map.on("rotate", () => here.setRotation(map.getBearing()));
 new ResizeObserver(() => document.body.style.setProperty("--panel-h", `${$("panel").offsetHeight}px`)).observe($("panel"));
 
 // ---- 標高プロファイル ----
@@ -568,8 +548,9 @@ function layoutEnds() {
 map.on("move", layoutEnds);
 
 // ---- 再生 ----
-// back: 自転車の後ろのカメラまでの距離, height: 自転車からのカメラの高さ (m)
-const VIEWS = { low: { back: 350, height: 170 }, mid: { back: 650, height: 380 }, high: { back: 1200, height: 800 } };
+// 進む速さ、カメラの位置、起伏の強調 (terrain.jsのEXAGGERATION) は決めた値で、画面からは変えられない
+const SPEED = 400; // 進む速さ (m/秒)
+const VIEW = { back: 1200, height: 800 }; // back: 自転車の後ろのカメラまでの距離, height: 自転車からのカメラの高さ (m)
 let pos = 0;           // ルート上の位置 (m)
 let playing = false, last = 0;
 let ready = false;     // 地図のスタイルを読み終えたか。読み終える前はソースがなく描けない
@@ -596,8 +577,8 @@ function render(snap = false, dt = 0) {
   if (!ready) return; // 読み込み中にシークされたら位置だけ覚えておき、load で描く
   const p = at(pos);
   map.getSource("rider").setData({ type: "Point", coordinates: [p[1], p[0]] });
-  const view = VIEWS[$("view").value];
-  const exag = Number($("exag").value);
+  here.setLngLat([p[1], p[0]]);
+  const view = VIEW, exag = EXAGGERATION;
   // 向きはゆっくり、速さに上限をつけて追いかける。急に回ると酔いやすい
   const want = headingAt(pos);
   const diff = ((want - camBearing + 540) % 360) - 180;
@@ -626,7 +607,7 @@ function render(snap = false, dt = 0) {
   drawLandmarks(p, exag, riderAlt);
   drawPois(p);
   updateLabels(snap);
-  $("seek").value = Math.round((pos / total) * 1000);
+  $("profile").setAttribute("aria-valuenow", Math.round((pos / total) * 100));
   $("profile-cursor").setAttribute("x1", (pos / total) * 600);
   $("profile-cursor").setAttribute("x2", (pos / total) * 600);
   const g = gradeAtPos(pos);
@@ -637,7 +618,7 @@ function frame(t) {
   if (!playing) return;
   const dt = Math.min(0.1, (t - last) / 1000);
   last = t;
-  pos += Number($("speed").value) * dt;
+  pos += SPEED * dt;
   if (pos >= total) { pos = total; setPlaying(false); }
   render(false, dt);
   if (playing) requestAnimationFrame(frame);
@@ -654,17 +635,21 @@ function setPlaying(on) {
   }
 }
 $("play").onclick = () => setPlaying(!playing);
-$("seek").oninput = () => { pos = ($("seek").value / 1000) * total; render(true); if (!playing) setPlaying(false); };
-$("profile").onclick = (e) => {
-  const r = e.currentTarget.getBoundingClientRect();
-  pos = ((e.clientX - r.left) / r.width) * total;
+// 標高プロファイルを押すかなぞると、その位置へ移る。プロファイルを選んで左右の矢印キーを押すと、全体の1/100ずつ動く
+function seek(d) {
+  pos = Math.max(0, Math.min(total, d));
   render(true);
-  if (!playing) setPlaying(false);
+  if (!playing) setPlaying(false); // ゴールから戻したとき、ボタンを「最初から」から「再生」に戻す
+}
+const seekAt = (e) => { const r = $("profile").getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * total); };
+$("profile").onpointerdown = (e) => { e.currentTarget.setPointerCapture(e.pointerId); seekAt(e); };
+$("profile").onpointermove = (e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) seekAt(e); };
+$("profile").onkeydown = (e) => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (step) { e.preventDefault(); seek(pos + (step * total) / 100); }
 };
-$("view").onchange = () => render(true);
-$("exag").onchange = () => { map.setTerrain({ source: "dem", exaggeration: Number($("exag").value) }); render(true); };
 document.addEventListener("keydown", (e) => {
-  if (e.key === " " && e.target.tagName !== "SELECT") { e.preventDefault(); setPlaying(!playing); }
+  if (e.key === " ") { e.preventDefault(); setPlaying(!playing); }
 });
 
 // 目印はrenderで決めたカメラから自前で投影しているので、地図を手で動かすと地図とずれる。
