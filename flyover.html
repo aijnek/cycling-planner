@@ -20,10 +20,15 @@
   button#play { min-width: 5.5em; background: #4c3fe0; border-color: #4c3fe0; color: #fff; }
   #seek { flex: 1; min-width: 160px; }
   #readout { font-variant-numeric: tabular-nums; color: #4a5266; }
-  #profile { width: 100%; height: 48px; display: block; cursor: pointer; }
+  #profile { width: 100%; height: 48px; display: block; background: #f6f7f9; border-radius: 6px; cursor: pointer; }
+  #legend { display: flex; gap: 10px; margin-left: auto; font-size: 11.5px; color: #667085; white-space: nowrap; }
+  #legend i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; }
   label { color: #4a5266; }
   #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: 6px; box-shadow: 0 1px 6px #0003; }
   #msg:empty { display: none; }
+  #roadlegend { position: absolute; top: 12px; left: 12px; padding: 3px 8px; border-radius: 6px; background: #fffffff0; box-shadow: 0 1px 4px #0004; font-size: 11.5px; line-height: 1.7; }
+  #roadlegend:empty { display: none; }
+  #roadlegend i { display: inline-block; width: 18px; margin-right: 5px; border-top-width: 4px; vertical-align: middle; }
   #landmarks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   #landmarks.hidden { visibility: hidden; }
   .landmark {
@@ -35,12 +40,16 @@
   .landmark.above::after { display: none; }
   .landmark.above::before { content: "▲ "; font-size: 11px; vertical-align: 1px; }
   .landmark { opacity: 0; transition: opacity .5s; }
+  /* 補給・休憩地点の印。メイン画面と同じ見た目 */
+  .poi { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 12px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 3px #0007; }
+  .poi.small { font-size: 10px; }
   .landmark.on { opacity: 1; }
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div id="landmarks"></div>
+<div id="roadlegend"></div>
 <p id="msg"></p>
 <div id="panel">
   <div class="row" style="justify-content: space-between">
@@ -48,7 +57,10 @@
     <span id="readout"></span>
   </div>
   <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル">
-    <path id="profile-path" fill="#4c3fe033" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+    <clipPath id="profile-clip"><path id="profile-area"/></clipPath>
+    <g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g>
+    <path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+    <g id="profile-pois" stroke-width="2"></g>
     <line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
   </svg>
   <div class="row">
@@ -69,10 +81,12 @@
       <option value="1.5" selected>1.5倍</option>
       <option value="2">2倍</option>
     </select></label>
+    <span id="legend"></span>
   </div>
 </div>
 <script type="module">
 import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
+import { profileOf, drawProfile, gradeAt, GRADE_LEGEND, roadStyle, roadLegendRows, POI_KINDS, poiHtml } from "/route-view.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("ja-JP");
@@ -93,7 +107,7 @@ async function loadRoute() {
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
-      return { name: q.get("name") || `${j.stats.distance_km} km`, coords: j.coords };
+      return { name: q.get("name") || `${j.stats.distance_km} km`, coords: j.coords, road: j.road, pois: j.pois };
     } catch (e) {
       loadError = `指定した地点のルートを計算できませんでした（${e.message}）。代わりに下のルートを表示しています。`;
     }
@@ -108,8 +122,22 @@ async function loadRoute() {
   return { name: "サンプル: 林道鋸山線（奥多摩駅側から大ダワ方面へ）", coords };
 }
 
-const { name, coords } = await loadRoute(); // [[lat, lon, ele]]
+const { name, coords, road, pois } = await loadRoute(); // coords: [[lat, lon, ele]]、road: 道路の種類の区間 [{from, to: coordsの番号, kinds}]、pois: 補給・休憩地点
 $("title").textContent = name || "ルート";
+
+// ルートの線はメイン画面と同じく道路の種類で塗り分ける。道路の情報がなければ (サンプルや古いタブから開いたとき) 一般道の色の1本の線にする
+const routeLine = {
+  type: "FeatureCollection",
+  features: (road?.length ? road : [{ from: 0, to: coords.length - 1, kinds: [] }]).map((r) => {
+    const { color, dashArray } = roadStyle(r.kinds)[2];
+    return {
+      type: "Feature",
+      properties: { color, dashed: !!dashArray },
+      geometry: { type: "LineString", coordinates: coords.slice(r.from, r.to + 1).map(([la, lo]) => [lo, la]) },
+    };
+  }),
+};
+if (road?.length) $("roadlegend").replaceChildren(...roadLegendRows(road));
 
 // 線に沿った距離 (m)
 const R = 6371008.8, rad = Math.PI / 180;
@@ -447,14 +475,17 @@ const map = new maplibregl.Map({
         type: "vector", minzoom: 4, maxzoom: 16, attribution: '<a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank">国土地理院最適化ベクトルタイル</a>',
         tiles: ["pmtiles://https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/optimal_bvmap-v1.pmtiles/{z}/{x}/{y}"],
       },
-      route: { type: "geojson", data: { type: "LineString", coordinates: coords.map(([la, lo]) => [lo, la]) } },
+      route: { type: "geojson", data: routeLine },
       rider: { type: "geojson", data: { type: "Point", coordinates: [start[1], start[0]] } },
     },
     layers: [
       { id: "photo", type: "raster", source: "photo" },
       { id: "route-casing", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 7, "line-opacity": 0.9 } },
-      { id: "route", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ff5a1f", "line-width": 4 } },
-      { id: "rider", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": "#4c3fe0", "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } },
+      { id: "route", type: "line", source: "route", filter: ["!", ["get", "dashed"]], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 4 } },
+      // トンネル。破線の長さは線の幅に対する比で、メイン画面の 8px 6px に合わせる
+      { id: "route-dashed", type: "line", source: "route", filter: ["get", "dashed"], paint: { "line-color": ["get", "color"], "line-width": 4, "line-dasharray": [2, 1.5] } },
+      // 自転車の位置。一般道の線と同じ紫だと紛れるので、メイン画面で標高プロファイルの位置を示す丸印と同じ色にする
+      { id: "rider", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": "#1d2433", "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } },
       {
         id: "labels", type: "symbol", source: "gsivt", "source-layer": "Anno", filter: labelFilter(labelArea(0)),
         layout: {
@@ -481,14 +512,27 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 
 // ---- 標高プロファイル ----
-{
-  const eles = coords.map((c) => c[2]).filter((e) => e != null);
-  const lo = Math.min(...eles), hi = Math.max(...eles), span = Math.max(hi - lo, 50);
-  const y = (e) => (92 - ((e ?? lo) - lo) / span * 84).toFixed(1);
-  const step = Math.max(1, Math.floor(coords.length / 600));
-  const idx = coords.map((_, i) => i).filter((i) => i % step === 0 || i === coords.length - 1);
-  const d = idx.map((i, k) => `${k ? "L" : "M"}${((xs[i] / total) * 600).toFixed(1)} ${y(coords[i][2])}`).join("");
-  $("profile-path").setAttribute("d", `${d}L600 100L0 100Z`);
+// メイン画面と同じく勾配で塗り分け、補給・休憩地点の目盛りを付ける。profの距離は標高のある点だけで測るので、位置posは全体に対する割合で読み替える
+const prof = profileOf(coords);
+drawProfile(prof, pois);
+$("legend").innerHTML = prof ? GRADE_LEGEND : "";
+const gradeAtPos = (d) => (prof ? Math.round(gradeAt(prof.grid, (d / total) * prof.xs.at(-1))) || 0 : null);
+
+// ---- 補給・休憩地点 ----
+// メイン画面と同じ丸印を地形の上に置く。遠くの印で画面が埋まらないよう、自転車からPOI_RANGE以内のものだけ出す
+const POI_RANGE = 3000;
+const poiMarkers = (pois ?? []).filter((p) => POI_KINDS[p.kind]).map((p) => {
+  const el = document.createElement("div");
+  el.innerHTML = poiHtml(p.kind);
+  el.title = p.name ? `${p.name}（${POI_KINDS[p.kind][0]}）` : POI_KINDS[p.kind][0];
+  return { p, shown: false, marker: new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]) };
+});
+function drawPois(rider) {
+  for (const m of poiMarkers) {
+    const on = distM(rider, [m.p.lat, m.p.lon]) <= POI_RANGE;
+    if (on !== m.shown) on ? m.marker.addTo(map) : m.marker.remove();
+    m.shown = on;
+  }
 }
 
 // ---- 再生 ----
@@ -548,11 +592,13 @@ function render(snap = false, dt = 0) {
   $("landmarks").classList.remove("hidden");
   setCamera([camLL[0], camLL[1], base + camLift], [p[0], p[1], riderAlt]);
   drawLandmarks(p, exag, riderAlt);
+  drawPois(p);
   updateLabels(snap);
   $("seek").value = Math.round((pos / total) * 1000);
   $("profile-cursor").setAttribute("x1", (pos / total) * 600);
   $("profile-cursor").setAttribute("x2", (pos / total) * 600);
-  $("readout").textContent = `${(pos / 1000).toFixed(1)} / ${(total / 1000).toFixed(1)} km　標高 ${p[2] != null ? fmt(Math.round(p[2])) + " m" : "-"}`;
+  const g = gradeAtPos(pos);
+  $("readout").textContent = `${(pos / 1000).toFixed(1)} / ${(total / 1000).toFixed(1)} km　標高 ${p[2] != null ? fmt(Math.round(p[2])) + " m" : "-"}${g != null ? `　勾配 ${g}%` : ""}`;
 }
 
 function frame(t) {
