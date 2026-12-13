@@ -133,6 +133,10 @@
   .format span { font-size: 12.5px; color: var(--muted); }
   .format b { display: block; font-size: 14px; font-weight: 500; color: var(--text-strong); }
   dialog .buttons { justify-content: flex-end; gap: 8px; }
+  #loopmsg { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
+  #loopmsg:empty { display: none; }
+  #loopmsg.err { color: var(--danger); }
+  #loopmsg.busy::before { content: ""; flex: none; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; }
   /* 周回ルートの候補の一覧。選んでいる候補の行に色を付ける */
   #loops h2 { display: flex; justify-content: space-between; align-items: center; }
   #loops table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -204,7 +208,7 @@
     <section id="loops" hidden>
       <h2>周回ルートの候補<button class="x" id="loopsclose" aria-label="候補の一覧を閉じる">×</button></h2>
       <table>
-        <thead><tr><th>候補</th><th>距離</th><th>獲得標高</th><th>幹線道路</th><th>往復</th></tr></thead>
+        <thead><tr><th>候補</th><th>距離</th><th>獲得標高</th><th>未舗装</th></tr></thead>
         <tbody id="looprows"></tbody>
       </table>
       <button id="loopagain" aria-haspopup="dialog">条件を変える</button>
@@ -326,9 +330,10 @@
         <option value="nw">北西</option>
       </select>
     </label>
+    <p id="loopmsg" role="status"></p>
     <div class="row buttons">
       <button type="button" id="loopcancel">キャンセル</button>
-      <button class="primary">候補を作る</button>
+      <button class="primary" id="loopgo">候補を作る</button>
     </div>
   </form>
 </dialog>
@@ -467,7 +472,8 @@ $("undo").onclick = undo;
 $("redo").onclick = redo;
 document.addEventListener("keydown", (e) => {
   // 入力欄では文字入力の取り消しを優先する
-  if (!(e.metaKey || e.ctrlKey) || e.target.matches("input:not([type=checkbox]), textarea")) return;
+  // 書き出しや周回ルートの画面を開いている間は、後ろのルートを変えない
+  if (!(e.metaKey || e.ctrlKey) || e.target.matches("input:not([type=checkbox]), textarea") || document.querySelector("dialog[open]")) return;
   const key = e.key.toLowerCase();
   // やり直すは ⇧⌘Z / Ctrl+Shift+Z と、Windowsで一般的な Ctrl+Y
   const fn = key === "z" ? (e.shiftKey ? redo : undo) : key === "y" && e.ctrlKey && !e.shiftKey ? redo : null;
@@ -1266,7 +1272,7 @@ $("search").onsubmit = async (e) => {
 // ---- 周回ルートの候補 ----
 
 const LOOP_KEY = "cycling-planner-loop"; // 前回入れた条件 {km, ascent, dir}
-let loopSeq = 0;     // 候補を続けて作ったとき、前の結果で上書きしないため
+let loopSeq = 0;     // 条件の画面を閉じたあとに届いた結果を使わないため
 let loopRows = null; // 一覧に行を作ってある候補 (loops)
 
 // 一覧と地図に出す候補。候補を選んだあとでルートを変えたら出さない。元に戻せばまた出る
@@ -1300,10 +1306,17 @@ function drawLoops() {
       const tr = document.createElement("tr");
       const s = c.route.stats;
       tr.tabIndex = 0;
-      for (const text of [i + 1, `${s.distance_km} km`, s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-", `${Math.round((s.busy_road_km / s.distance_km) * 100)}%`, `${s.retraced_km} km`]) {
+      for (const text of [i + 1, `${s.distance_km} km`, s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-", `${s.unpaved_km} km`]) {
         tr.insertCell().textContent = text;
       }
       tr.onclick = () => showLoop(c);
+      // ダブルクリックでこの候補に決める。ほかの候補と一覧を消す
+      tr.ondblclick = () => {
+        showLoop(c);
+        if (c.route !== route) return;
+        loops = null;
+        draw();
+      };
       tr.onkeydown = (e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
@@ -1334,32 +1347,43 @@ function openLoopDialog() {
 }
 $("loopcancel").onclick = () => $("loopdlg").close();
 
+// 候補を作っている間は条件の画面を開いたままにする。地図とサイドパネルは操作できない
+function setLoopWorking(on, error = "") {
+  for (const id of ["loopkm", "loopasc", "loopdir", "loopgo"]) $(id).disabled = on;
+  $("loopmsg").textContent = on ? "候補を作成中" : error;
+  $("loopmsg").className = on ? "busy" : error ? "err" : "";
+}
+
+// キャンセルやEscで閉じたら、作成中の結果は使わない
+$("loopdlg").onclose = () => {
+  loopSeq++;
+  setLoopWorking(false);
+};
+
 $("loopform").onsubmit = async (e) => {
   e.preventDefault();
   const km = Number($("loopkm").value), ascent = $("loopasc").value === "" ? null : Number($("loopasc").value), dir = $("loopdir").value || null;
-  $("loopdlg").close();
   try { localStorage.setItem(LOOP_KEY, JSON.stringify({ km, ascent, dir })); } catch {}
-  const seq = ++loopSeq, from = start;
-  setStatus("周回ルートの候補を作成中");
-  $("status").classList.add("busy");
+  const seq = ++loopSeq;
+  setLoopWorking(true);
   try {
     const r = await fetch("/api/loops", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // 取り込んだルートの上の位置 (at) は送らない。候補は取り込んだルートを使わない
-      body: JSON.stringify({ start: { lat: from.lat, lon: from.lon, name: from.name }, distance_km: km, ascent_m: ascent, direction: dir, prefs, nogos }),
+      body: JSON.stringify({ start: { lat: start.lat, lon: start.lon, name: start.name }, distance_km: km, ascent_m: ascent, direction: dir, prefs, nogos }),
     });
     const j = await r.json();
     if (seq !== loopSeq) return;
     if (!r.ok) throw new Error(j.error);
-    // 待っている間にAIへ依頼したか、スタートを動かしたなら、候補は使わない
-    if (busy) return setStatus("AIがルートを調整しているため、周回ルートの候補は反映しませんでした。", true);
-    if (start?.lat !== from.lat || start?.lon !== from.lon) return setStatus("");
+    $("loopdlg").close();
     loops = j.candidates;
     showLoop(loops[0]);
     map.fitBounds(loops.flatMap((c) => c.route.coords.map(([lat, lon]) => [lat, lon])), { padding: [30, 30] });
   } catch (err) {
-    if (seq === loopSeq) setStatus(err.message, true);
+    if (seq !== loopSeq) return;
+    setLoopWorking(false, err.message);
+    $("loopkm").focus();
   }
 };
 
