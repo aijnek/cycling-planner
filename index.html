@@ -145,7 +145,6 @@
   #loopmsg.err { color: var(--danger); }
   #loopmsg.busy::before { content: ""; flex: none; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; }
   /* 周回ルートの候補の一覧。選んでいる候補の行に色を付ける */
-  #loops h2 { display: flex; justify-content: space-between; align-items: center; }
   #loops table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   #loops th { padding: 0 4px; color: var(--muted); font-size: 11.5px; font-weight: 400; text-align: right; }
   #loops td { padding: 3px 4px; text-align: right; }
@@ -220,7 +219,7 @@
       <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
     </section>
     <section id="loops" hidden>
-      <h2>周回ルートの候補<button class="x" id="loopsclose" aria-label="候補の一覧を閉じる">×</button></h2>
+      <h2>周回ルートの候補</h2>
       <table>
         <thead><tr><th>候補</th><th>距離</th><th>獲得標高</th><th>未舗装</th></tr></thead>
         <tbody id="looprows"></tbody>
@@ -598,7 +597,8 @@ $("redo").onclick = redo;
 document.addEventListener("keydown", (e) => {
   // 入力欄では文字入力の取り消しを優先する
   // 書き出しや周回ルートの画面を開いている間は、後ろのルートを変えない
-  if (!(e.metaKey || e.ctrlKey) || e.target.matches("input:not([type=checkbox]), textarea") || document.querySelector("dialog[open]")) return;
+  // 周回ルートの候補を選んでいる間は、元に戻すとやり直すを使えない
+  if (!(e.metaKey || e.ctrlKey) || e.target.matches("input:not([type=checkbox]), textarea") || document.querySelector("dialog[open]") || choosing()) return;
   const key = e.key.toLowerCase();
   // やり直すは ⇧⌘Z / Ctrl+Shift+Z と、Windowsで一般的な Ctrl+Y
   const fn = key === "z" ? (e.shiftKey ? redo : undo) : key === "y" && e.ctrlKey && !e.shiftKey ? redo : null;
@@ -619,7 +619,7 @@ function lockUi() {
   for (const el of $("top").children) el.inert = on || (pick && el.id !== "loops");
   $("chat").inert = pick;
   for (const b of $("actions").querySelectorAll("button")) {
-    b.inert = on ? busy || !["undo", "redo"].includes(b.id) : pick && ["reverse", "clear", "base"].includes(b.id);
+    b.inert = on ? busy || !["undo", "redo"].includes(b.id) : pick && b.id !== "clear";
   }
   document.body.classList.toggle("wait", on);
   if (on === was) return;
@@ -1446,16 +1446,16 @@ let loopSeq = 0;     // 条件の画面を閉じたあとに届いた結果を�
 let loopRows = null; // 一覧に行を作ってある候補 (loops)
 let loopClickAt = 0; // 候補の行を最後にクリックした時刻
 
-// 一覧と地図に出す候補。いまのルートが候補の1本である間だけ出す。元に戻すで候補を作る前に戻ると消え、やり直すとまた出る
+// 一覧と地図に出す候補。いまのルートが候補の1本である間だけ出す。クリアすると消え、元に戻すとまた出る
 const shownLoops = () => (!routePending && loops?.some((c) => c.route === route) ? loops : []);
 
-// 候補の一覧を出している間はtrue。その間は、候補の切り替えと元に戻す以外でルートを変えられないようにする。
+// 候補の一覧を出している間はtrue。その間に使えるのは、候補の切り替え、条件を変える、クリアだけにする。
 // 候補を見比べている途中で地点を動かすと、ほかの候補に切り替えたときにその変更が消えるため。
-// 候補をダブルクリックで決めるか、一覧を閉じると、いつもどおり変えられる
+// 候補をダブルクリックで決めると、いつもどおり変えられる
 const choosing = () => shownLoops().length > 0;
 
 // 候補cをいまのルートにする。スタート・経由地・ゴールが置かれる。
-// 候補を切り替えている間は控えを取らず、元に戻すと候補を作る前の状態に1回で戻るようにする
+// 候補を切り替えている間は控えを取らず、決めたあとに元に戻すと、候補を作る前の状態に1回で戻るようにする
 function showLoop(c) {
   if (busy || c.route === route) return;
   if (!choosing()) checkpoint();
@@ -1494,14 +1494,17 @@ function drawLoops() {
       for (const text of [i + 1, `${s.distance_km} km`, s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-", `${s.unpaved_km} km`]) {
         tr.insertCell().textContent = text;
       }
+      tr.title = "ダブルクリックでこの候補に決める";
       tr.onclick = (e) => {
         loopClickAt = e.timeStamp;
         showLoop(c);
       };
+      // キーボードでは、選んである候補でもう一度押すと決める
       tr.onkeydown = (e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
-        showLoop(c);
+        if (c.route === route) decideLoop();
+        else showLoop(c);
       };
       // カーソルを載せている候補を地図に示す
       tr.onpointerenter = (e) => e.pointerType === "mouse" && markLoop(c);
@@ -1512,20 +1515,21 @@ function drawLoops() {
   list.forEach((c, i) => $("looprows").children[i].setAttribute("aria-current", String(c.route === route)));
 }
 
-$("loopsclose").onclick = () => { loops = null; draw(); };
+// いまの候補に決める。ほかの候補と一覧を消し、決めたルートの全体が入るように地図を合わせる
+function decideLoop() {
+  loops = null;
+  draw();
+  fitRoute();
+}
 
-// 候補の行のダブルクリックで、その候補に決める。ほかの候補と一覧を消し、決めたルートの全体が入るように地図を合わせる。
-// クリックで選んだだけのときは、候補を見比べられるように地図を動かさない。
+// 候補の行のダブルクリックで、その候補に決める。クリックで選んだだけのときは、候補を見比べられるように地図を動かさない。
 // 1回目のクリックで候補が切り替わると、地点の一覧やAIとのやりとりの高さが変わって行がずれることがある。
 // 2回目のクリックはどこに当たってもここで受け取り、隣の候補やほかのボタンを押したことにしない
 document.addEventListener("click", (e) => {
   if (e.detail < 2 || e.timeStamp - loopClickAt > 1000) return;
   e.stopPropagation();
   e.preventDefault();
-  if (!shownLoops().length) return;
-  loops = null;
-  draw();
-  fitRoute();
+  if (choosing()) decideLoop();
 }, true);
 $("loopagain").onclick = () => openLoopDialog();
 
