@@ -139,6 +139,7 @@
   #loops th { padding: 0 4px; color: var(--muted); font-size: 11.5px; font-weight: 400; text-align: right; }
   #loops td { padding: 3px 4px; text-align: right; }
   #loops th:first-child, #loops td:first-child { text-align: left; }
+  #loopagain { margin-top: 6px; padding: 2px 8px; font-size: 12.5px; }
   #loops tbody tr { cursor: pointer; }
   #loops tbody tr:hover { background: var(--bg); }
   #loops tbody tr[aria-current=true] { background: var(--primary-soft); color: var(--text-strong); font-weight: 500; }
@@ -206,6 +207,7 @@
         <thead><tr><th>候補</th><th>距離</th><th>獲得標高</th><th>幹線道路</th><th>往復</th></tr></thead>
         <tbody id="looprows"></tbody>
       </table>
+      <button id="loopagain" aria-haspopup="dialog">条件を変える</button>
     </section>
     <section>
       <h2>地点</h2>
@@ -555,7 +557,7 @@ function draw() {
       movePoint(e, { lat: q.lat, lon: q.lng });
     });
     // スタートの印からは、周回ルートも作れる
-    m.bindPopup(() => menu([...(e.p === start ? [["周回ルートを作る", openLoopDialog]] : []), ["この地点を削除", () => { checkpoint(); e.remove(); reroute(); }]]));
+    m.bindPopup(() => menu([...(e.p === start && !busy ? [["周回ルートを作る", openLoopDialog]] : []), ["この地点を削除", () => { checkpoint(); e.remove(); reroute(); }]]));
   }
   layoutEnds();
   nogos.forEach((p, i) => {
@@ -650,7 +652,7 @@ function updateArrows() {
 map.on("zoomend", updateArrows);
 
 let wpsKey = ""; // 一覧に表示中の内容
-const currentWpsKey = () => JSON.stringify(entries().map((e) => [e.label, e.p.lat, e.p.lon, e.p.name]));
+const currentWpsKey = () => JSON.stringify([busy, ...entries().map((e) => [e.label, e.p.lat, e.p.lon, e.p.name])]);
 
 // 地点の一覧を作り直す。名前を入力している間は消さないように待ち、内容が同じなら何もしない
 function drawWps() {
@@ -666,6 +668,7 @@ function drawWps() {
       const b = document.createElement("button");
       b.textContent = "周回ルートを作る";
       b.setAttribute("aria-haspopup", "dialog");
+      b.disabled = busy; // AIがルートを書き換えている間は、候補でルートを置き換えない
       b.onclick = openLoopDialog;
       li.append(b);
     }
@@ -1289,6 +1292,7 @@ function drawLoops() {
   const list = shownLoops();
   $("loops").hidden = !list.length;
   if (!list.length) return hoverLine.remove();
+  $("loopagain").disabled = busy;
   // 行は候補が変わったときだけ作り直す。キーボードで選んだ行からフォーカスを外さないため
   if (loopRows !== list) {
     loopRows = list;
@@ -1315,10 +1319,11 @@ function drawLoops() {
 }
 
 $("loopsclose").onclick = () => { loops = null; draw(); };
+$("loopagain").onclick = () => openLoopDialog();
 
-// 条件を入れる画面を開く。前回の条件を入れておく。スタートを置いたあと、地点の一覧のゴールの空欄と、地図のスタートの印から開く
+// 条件を入れる画面を開く。前回の条件を入れておく。スタートを置いたあと、地点の一覧のゴールの空欄と、地図のスタートの印、候補の一覧から開く
 function openLoopDialog() {
-  if (!start) return;
+  if (!start || busy) return;
   let last = {};
   try { last = JSON.parse(localStorage.getItem(LOOP_KEY)) ?? {}; } catch {}
   $("loopkm").value = last.km ?? 50;
@@ -1347,8 +1352,9 @@ $("loopform").onsubmit = async (e) => {
     const j = await r.json();
     if (seq !== loopSeq) return;
     if (!r.ok) throw new Error(j.error);
-    // 待っている間にスタートを動かしたか、AIがルートを書き換えているなら、候補は使わない
-    if (busy || start?.lat !== from.lat || start?.lon !== from.lon) return setStatus("");
+    // 待っている間にAIへ依頼したか、スタートを動かしたなら、候補は使わない
+    if (busy) return setStatus("AIがルートを調整しているため、周回ルートの候補は反映しませんでした。", true);
+    if (start?.lat !== from.lat || start?.lon !== from.lon) return setStatus("");
     loops = j.candidates;
     showLoop(loops[0]);
     map.fitBounds(loops.flatMap((c) => c.route.coords.map(([lat, lon]) => [lat, lon])), { padding: [30, 30] });
@@ -1626,6 +1632,8 @@ async function send() {
   busy = true;
   $("send").disabled = true;
   $("base").disabled = $("reverse").disabled = true;
+  drawWps(); // 「周回ルートを作る」と「条件を変える」を押せなくする
+  drawLoops();
   $("msg").value = "";
   bubble("user", text);
   history.push({ role: "user", content: text });
