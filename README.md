@@ -81,7 +81,8 @@ npm start
 | `compose.yaml`, `brouter/` | BRouterのコンテナと地図データの取得 |
 | `features/` | 峠・林道・補給・休憩地点の一覧（`features.json`）の生成 |
 | `docs/aws-hosting.md` | AWSで動かす際の検討事項 |
-| `site/` | 紹介用のlanding page（静的なHTMLとCSS）。`site/index.html` をブラウザで開けば表示できる |
+| `kan.css` | 色、文字、余白などの決まり（KAN design system）をCSSの変数にまとめたもの。画面とlanding pageで共通 |
+| `site/` | 紹介用のlanding page（静的なHTMLとCSS）。`site/index.html` をブラウザで開けば表示できる。`../kan.css` を読むので、公開するときは `kan.css` も一緒に置く |
 
 地図データと一覧は、同じスクリプトを再実行すると更新分だけ取り直します。
 
