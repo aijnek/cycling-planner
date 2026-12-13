@@ -49,7 +49,7 @@ p { margin: 0; }
 .nav nav a { color: var(--text-muted); text-decoration: none; transition: var(--transition-colors); }
 .nav nav a:hover { color: var(--text-strong); }
 
-/* ファーストビュー。3D走行イメージの映像を背景に流す */
+/* ファーストビュー。3D試走の映像を背景に流す */
 .hero {
   position: relative; overflow: hidden; isolation: isolate;
   min-height: min(88vh, 820px); display: flex; align-items: center;
