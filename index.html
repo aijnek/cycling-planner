@@ -49,10 +49,26 @@
   #summary { display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: flex-end; }
   dl { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; white-space: nowrap; }
   dt { font-size: 11.5px; color: var(--muted); } dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  dd small { margin-left: 4px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
   #undo, #redo { display: grid; place-items: center; width: 32px; height: 30px; padding: 0; }
   #undo svg, #redo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #redo svg { transform: scaleX(-1); }
-  #profwrap { position: relative; }
+  #profrow { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-start; }
+  #profwrap { position: relative; flex: 1 1 360px; min-width: 0; }
+  /* 勾配の段階の色。標高プロファイルの塗りと凡例に使う */
+  .g0 { fill: #d4d2f4; background: #d4d2f4; } .g1 { fill: #f6c445; background: #f6c445; }
+  .g2 { fill: #ee8434; background: #ee8434; } .g3 { fill: #d43a3a; background: #d43a3a; }
+  #legend { display: flex; gap: 10px; align-items: center; margin-left: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  #legend i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; }
+  /* 上り区間の一覧は標高プロファイルの右に置き、高さはプロファイルに合わせてスクロールさせる */
+  #climbs { flex: none; max-height: max(var(--prof, 70px), 92px); overflow-y: auto; }
+  #climbs table { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #climbs th { position: sticky; top: 0; padding: 0 6px; background: #fff; color: var(--muted); font-size: 11.5px; font-weight: 400; text-align: right; }
+  #climbs td { padding: 1px 6px; text-align: right; }
+  #climbs th:first-child, #climbs td:first-child { text-align: left; }
+  #climbs tbody tr { cursor: pointer; }
+  #climbs tbody tr:hover { background: var(--bg); }
+  #climbs tbody tr[aria-selected=true] { background: #ff8a0029; }
   #profile { display: block; width: 100%; height: var(--prof, 70px); min-height: 70px; max-height: 40vh; background: var(--bg); border-radius: 6px; cursor: crosshair; }
   #profile-tip { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 4px; background: #f6f7f9d9; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
   #profile-tip:empty { display: none; }
@@ -134,6 +150,8 @@
     #info { align-content: start; overflow-y: auto; }
     #top { flex: 1; }
     #profile { height: 70px; }
+    #climbs { flex: 1 1 100%; max-height: none; }
+    #climbs table { width: 100%; }
     .split { display: none; }
     /* 地図とタブの境目。指でつかめる高さにして、つまみを見せる */
     #msplit { display: block; position: relative; grid-area: 2 / 1; align-self: start; height: 16px; margin-top: -8px; cursor: row-resize; }
@@ -204,16 +222,26 @@
     <dl>
       <div><dt>距離</dt><dd id="s-dist">-</dd></div>
       <div><dt>獲得標高</dt><dd id="s-asc">-</dd></div>
+      <div><dt>最大勾配</dt><dd id="s-grade">-</dd></div>
       <div><dt>トンネル</dt><dd id="s-tun">-</dd></div>
       <div><dt>未舗装</dt><dd id="s-unp">-</dd></div>
       <div><dt>幹線道路</dt><dd id="s-busy">-</dd></div>
       <div><dt>標高</dt><dd id="s-ele">-</dd></div>
     </dl>
+    <div id="legend" hidden>勾配<span><i class="g0"></i>3%未満</span><span><i class="g1"></i>3〜6%</span><span><i class="g2"></i>6〜9%</span><span><i class="g3"></i>9%以上</span></div>
   </div>
   <p class="hint" id="unknownnote" hidden></p>
-  <div id="profwrap">
-    <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><path id="profile-path" fill="#4c3fe033" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
-    <span id="profile-tip"></span>
+  <div id="profrow">
+    <div id="profwrap">
+      <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル"><clipPath id="profile-clip"><path id="profile-area"/></clipPath><g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g><rect id="profile-sel" y="0" height="100" fill="#1d24331f" style="display: none"/><path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/><line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" vector-effect="non-scaling-stroke" style="display: none"/></svg>
+      <span id="profile-tip"></span>
+    </div>
+    <div id="climbs" hidden>
+      <table>
+        <thead><tr><th>上り</th><th>位置</th><th>距離</th><th>標高差</th><th>平均</th><th>最大</th></tr></thead>
+        <tbody id="climbrows"></tbody>
+      </table>
+    </div>
   </div>
 </section>
 
@@ -314,7 +342,11 @@ const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} $
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
-let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m)}
+let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m), grid, max, climbs (grade.jsのanalyzeの結果), bands: 塗り分けの区間}
+let profRoute = null;     // profを求めたルート
+let selClimb = null;      // 一覧で選んだ上り区間の番号
+let grade = null;         // grade.js。読み込めたら標高プロファイルを描き直す
+import("/grade.js").then((m) => { grade = m; draw(); });
 // 交通量とトンネル回避は画面に出さず、AIへの依頼でだけ変えられる
 const DEFAULT_PREFS = { traffic: "very_low", avoid_tunnels: true };
 const prefs = { ...DEFAULT_PREFS };
@@ -397,8 +429,11 @@ function draw() {
   grip.remove();
   placeGhost.setIcon(start ? icon("G", "goal") : icon("S", "start"));
   if (start && goal) movePlaceGhost();
+  analyzeRoute();
   if (route) {
     const ll = route.coords.map(([lat, lon]) => [lat, lon]);
+    // 一覧で選んだ上り区間は、ルートの下に太い線を敷いて示す
+    if (selClimb != null && !routePending) L.polyline(climbPoints(prof.climbs[selClimb]), { color: "#ff8a00", weight: 16, opacity: 0.55, interactive: false }).addTo(lines);
     // 計算し直している間は、前のルートを薄くする
     const casing = L.polyline(ll, { color: "#fff", weight: 8, opacity: routePending ? 0.4 : 0.9, interactive: false }).addTo(lines);
     const line = L.polyline(ll, { color: "#4c3fe0", weight: 4, opacity: routePending ? 0.35 : 1, interactive: false }).addTo(lines);
@@ -532,6 +567,7 @@ function renamePoint(e, name) {
 }
 
 function drawSide() {
+  analyzeRoute();
   drawWps();
   $("nogos").replaceChildren(...nogos.map((_, i) => {
     const li = document.createElement("li");
@@ -551,6 +587,8 @@ function drawSide() {
   const s = route?.stats;
   $("s-dist").textContent = s ? `${s.distance_km} km` : "-";
   $("s-asc").textContent = s && s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-";
+  // 一覧に入らない短い坂のこともあるので、位置を添える
+  $("s-grade").innerHTML = prof ? `${Math.round(prof.max)}%<small>${(prof.maxAt / 1000).toFixed(1)} km地点</small>` : "-";
   // 取り込んだままの区間のうち、地図の道路に照合できなかった分
   $("unknownnote").hidden = !s?.unknown_km;
   $("unknownnote").textContent = s?.unknown_km ? `道路の情報が分からない区間が ${s.unknown_km} km あり、トンネル・未舗装・幹線道路には含まれていません。` : "";
@@ -584,7 +622,7 @@ const grip = L.circleMarker([0, 0], { radius: 8, color: "#4c3fe0", weight: 3, fi
 function showAt(i, dot = true) {
   const on = prof && i != null;
   $("profile-cursor").style.display = on ? "" : "none";
-  $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m` : "";
+  $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m / 勾配 ${Math.round(grade.gradeAt(prof.grid, prof.xs[i])) || 0}%` : "";
   if (!on) return hoverDot.remove();
   const x = (prof.xs[i] / prof.xs.at(-1)) * 600;
   $("profile-cursor").setAttribute("x1", x);
@@ -601,24 +639,97 @@ $("profile").addEventListener("pointermove", (e) => {
 });
 $("profile").addEventListener("pointerleave", () => showAt());
 
-function drawProfile() {
-  prof = null;
-  showAt();
+// ルートの勾配と上り区間を求める。ルートが変わったら一覧の選択を外す
+function analyzeRoute() {
+  if (!grade || profRoute === route) return;
+  profRoute = route;
+  selClimb = null;
   const pts = (route?.coords ?? []).filter((c) => c[2] != null);
-  if (pts.length < 2) {
+  const a = pts.length >= 2 ? grade.analyze(pts) : null;
+  // 標高プロファイルは200m以上、全体の1/300以上の長さの区間ごとに、平均勾配で塗り分ける
+  prof = a?.grid.length ? { pts, ...a, bands: grade.bands(a.grid, Math.max(200, a.xs.at(-1) / 300)) } : null;
+}
+
+// 上り区間の線。両端は区間の始まりと終わりの距離にあたる位置を補う
+function climbPoints(c) {
+  const { pts, xs } = prof;
+  const at = (d) => {
+    const i = Math.max(1, xs.findIndex((x) => x >= d));
+    const t = (d - xs[i - 1]) / (xs[i] - xs[i - 1] || 1);
+    return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t];
+  };
+  return [at(c.from), ...pts.filter((_, i) => xs[i] > c.from && xs[i] < c.to).map(([lat, lon]) => [lat, lon]), at(c.to)];
+}
+
+function selectClimb(i) {
+  selClimb = selClimb === i ? null : i;
+  draw();
+  if (selClimb != null) map.fitBounds(climbPoints(prof.climbs[i]), { padding: [40, 40] });
+}
+
+function drawProfile() {
+  showAt();
+  $("legend").hidden = $("climbs").hidden = !prof;
+  if (!prof) {
     $("profile-path").setAttribute("d", "");
+    $("profile-area").setAttribute("d", "");
+    $("profile-grades").replaceChildren();
+    $("profile-sel").style.display = "none";
     $("s-ele").textContent = "-";
     return;
   }
-  let dist = 0;
-  const xs = pts.map((c, i) => (i ? (dist += map.distance(pts[i - 1], c)) : 0));
+  const { pts, xs, climbs } = prof;
+  const dist = xs.at(-1);
   const eles = pts.map((c) => c[2]);
   const lo = Math.min(...eles), hi = Math.max(...eles);
   const y = (e) => (96 - ((e - lo) / (hi - lo || 1)) * 90).toFixed(1);
-  const d = pts.map((c, i) => `${i ? "L" : "M"}${((xs[i] / dist) * 600).toFixed(1)} ${y(c[2])}`).join("");
-  $("profile-path").setAttribute("d", `${d}L600 100L0 100Z`);
+  const X = (d) => (d / dist) * 600;
+  const d = pts.map((c, i) => `${i ? "L" : "M"}${X(xs[i]).toFixed(1)} ${y(c[2])}`).join("");
+  $("profile-path").setAttribute("d", d);
+  $("profile-area").setAttribute("d", `${d}L600 100L0 100Z`);
   $("s-ele").textContent = `${fmt(Math.round(lo))}〜${fmt(Math.round(hi))} m`;
-  prof = { pts, xs };
+
+  // 標高の下側を、勾配の段階が同じ区間が続く範囲ごとの縦の帯で塗る
+  const rects = [];
+  for (const b of prof.bands) {
+    const cls = grade.gradeClass(b.grade);
+    if (rects.at(-1)?.cls === cls) rects.at(-1).to = b.to;
+    else rects.push({ cls, from: b.from, to: b.to });
+  }
+  const NS = "http://www.w3.org/2000/svg";
+  $("profile-grades").replaceChildren(...rects.map(({ cls, from, to }) => {
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("class", `g${cls}`);
+    for (const [k, v] of [["x", X(from)], ["width", X(to) - X(from)], ["y", 0], ["height", 100]]) r.setAttribute(k, v);
+    return r;
+  }));
+
+  const sel = climbs[selClimb];
+  $("profile-sel").style.display = sel ? "" : "none";
+  if (sel) {
+    $("profile-sel").setAttribute("x", X(sel.from));
+    $("profile-sel").setAttribute("width", X(sel.to) - X(sel.from));
+  }
+
+  $("climbs").hidden = !climbs.length;
+  $("climbrows").replaceChildren(...climbs.map((c, i) => {
+    const tr = document.createElement("tr");
+    tr.tabIndex = 0;
+    tr.setAttribute("aria-selected", String(i === selClimb));
+    tr.title = "地図と標高プロファイルでこの区間を示します";
+    const km = (m) => `${(m / 1000).toFixed(1)} km`;
+    for (const text of [i + 1, km(c.from), km(c.to - c.from), `${fmt(Math.round(c.gain))} m`, `${c.avg.toFixed(1)}%`, `${Math.round(c.max)}%`]) {
+      tr.insertCell().textContent = text;
+    }
+    tr.onclick = () => selectClimb(i);
+    tr.onkeydown = (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      selectClimb(i);
+      $("climbrows").rows[i]?.focus(); // 一覧を作り直しても選んだ行から操作を続けられるようにする
+    };
+    return tr;
+  }));
 }
 
 function setStatus(text, isError = false) {
