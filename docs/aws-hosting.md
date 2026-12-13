@@ -43,6 +43,8 @@
 
 CloudFrontは定額プランのFree（月額0ドル、100万リクエストと100GBまで）を使う。WAFのIP単位のレート制限、Route 53のホストゾーン、証明書が含まれ、超過しても追加料金はかからない（[CloudFront flat-rate pricing plans](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html)）。
 
+ただしAWSの無料利用枠（Free Tier）を使っているアカウントは定額プランを契約できない。2025-07以降に作ったアカウントで、6か月のクレジット付きの無料プランを選んでいる場合は、有料プランに切り替える必要があり、残りのクレジットは使えなくなる。従来のLambdaの毎月の無料枠（40万GB秒）は有料プランでも使える。
+
 #### APIをLambda Web Functionsに置く理由
 
 Lambda Web Functionsは2026-10に一般提供になった、HTTPサーバーをそのまま動かす形のLambdaで、東京リージョンで使える。従来のLambda（Event Functions）と比べて次の点がこのアプリに合う。
@@ -202,6 +204,8 @@ EFSで共有する方法は、LambdaをVPCに入れる必要があり、この�
 | Cognito | 0円 | 月1万人までは無料枠 |
 | Amazon Location Service | 利用量しだい | 地図表示と場所検索の従量課金。4章1項の置き換え先を決めてから見積もる |
 | Claude API | 利用量しだい | 費用の大半はここになる |
+
+CloudFrontを0円とする前提は、アカウントが有料プランであること（2.1）。無料プランのまま従量課金で使う場合は、WAFのWeb ACLとルール、Route 53のホストゾーンの料金が別にかかる。
 
 案1を選べば、AWSの費用は利用が少ない間ほぼ0円で、Claude APIの利用料だけが残る。案2を選んでも月2,000円程度に収まる。
 
