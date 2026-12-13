@@ -2,8 +2,11 @@ import React from 'react';
 import {AbsoluteFill, Easing, Img, interpolate, useCurrentFrame} from 'remotion';
 import contours from './contours.json';
 
-export const C = {ink: '#1d2433', muted: '#667085', purple: '#4c3fe0', orange: '#ff5a1f', red: '#cf222e', green: '#1a7f37', bg: '#eceafb'};
-export const FONT = "'LINE Seed JP', 'Hiragino Sans', sans-serif";
+// 文字と部品の色はアプリと同じ KAN (kan.css) に合わせる。地図の上の色 (ルートの紫、スタートの緑、ゴールの赤、強調のオレンジ) はアプリの地図と同じ
+export const C = {ink: '#1B1812', muted: '#645D4F', primary: '#2F4A63', accent: '#A8674C', purple: '#4c3fe0', orange: '#ff5a1f', red: '#cf222e', green: '#1a7f37', bg: '#F1EEE6', soft: '#EEF2F5'};
+// 影は KAN の暖かい黒
+export const SHADOW = (a: number) => `rgba(30,27,18,${a})`;
+export const FONT = "'Noto Sans JP', 'Hiragino Sans', sans-serif";
 const HOST = 'http://localhost:8123';
 export const out = Easing.bezier(0.22, 1, 0.36, 1);
 export const inout = Easing.bezier(0.65, 0, 0.25, 1);
@@ -20,9 +23,9 @@ export const Shot: React.FC<{name: string; f: number; last: number; style?: Reac
 export const Background: React.FC = () => {
   const f = useCurrentFrame();
   return (
-    <AbsoluteFill style={{background: 'linear-gradient(160deg, #f4f3fe 0%, #e6e3fa 60%, #dcd9f7 100%)'}}>
+    <AbsoluteFill style={{background: 'linear-gradient(160deg, #F8F6F1 0%, #F1EEE6 60%, #EAE6DB 100%)'}}>
       <svg width={1920} height={1080} style={{transform: `translate(${-f * 0.012}px, ${-f * 0.006}px) scale(1.04)`}}>
-        {(contours as string[]).map((d, i) => <path key={i} d={d} fill="none" stroke={C.purple} strokeOpacity={i % 4 === 0 ? 0.13 : 0.065} strokeWidth={i % 4 === 0 ? 1.8 : 1.1} />)}
+        {(contours as string[]).map((d, i) => <path key={i} d={d} fill="none" stroke={C.primary} strokeOpacity={i % 4 === 0 ? 0.12 : 0.06} strokeWidth={i % 4 === 0 ? 1.8 : 1.1} />)}
       </svg>
     </AbsoluteFill>
   );
@@ -35,15 +38,15 @@ export const Headline: React.FC<{from: number; to: number; children: React.React
   const p = prog(f, from, from + 26), q = prog(f, to - 12, to, Easing.in(Easing.cubic));
   return (
     <>
-      <div style={{position: 'absolute', left: 160, top: 38, height: 96, display: 'flex', alignItems: 'center', fontFamily: FONT, fontWeight: 800, fontSize: 60, color: C.ink, whiteSpace: 'nowrap', letterSpacing: '-0.01em',
+      <div style={{position: 'absolute', left: 160, top: 38, height: 96, display: 'flex', alignItems: 'center', fontFamily: FONT, fontWeight: 700, fontSize: 60, color: C.ink, whiteSpace: 'nowrap', letterSpacing: '-0.01em',
         opacity: p * (1 - q), transform: `translateY(${(1 - p) * 34 - q * 22}px)`, filter: p < 1 ? `blur(${(1 - p) * 6}px)` : undefined}}>{children}</div>
       {note && noteAt ? <div style={{position: 'absolute', right: 160, top: 38, height: 96, display: 'flex', alignItems: 'center', fontFamily: FONT, fontWeight: 700, fontSize: 24, color: C.muted, opacity: inOut(f, noteAt[0], noteAt[0] + 14, noteAt[1] - 12, noteAt[1])}}>{note}</div> : null}
     </>
   );
 };
-export const Em: React.FC<{children: React.ReactNode; color?: string}> = ({children, color = C.purple}) => <span style={{color}}>{children}</span>;
+export const Em: React.FC<{children: React.ReactNode; color?: string}> = ({children, color = C.accent}) => <span style={{color}}>{children}</span>;
 
-export const WIN = {x: 160, y: 152, w: 1600, h: 900};
+export const WIN = {x: 160, y: 152, w: 1600, h: 900, r: 12};
 export type Cam = [frame: number, x: number, y: number, z: number];
 // キーの間を滑らかにつなぐ。同じ値が続く間は止まる
 export const camera = (keys: Cam[], f: number) => {
@@ -76,7 +79,7 @@ export const Cursor: React.FC<{x: number; y: number; css: string; down: boolean;
   const hot = {arrow: [3, 3], pointer: [8, 2.5], hand: [12, 12], grab: [12, 12], text: [12, 12], cross: [12, 12]}[k];
   const s = (size / 24) * (down ? 0.9 : 1);
   return (
-    <svg viewBox="-2 -2 28 28" width={28 * s} height={28 * s} style={{position: 'absolute', left: x - (hot[0] + 2) * s, top: y - (hot[1] + 2) * s, filter: 'drop-shadow(0 2px 3px rgba(20,18,50,.35))', overflow: 'visible'}}>
+    <svg viewBox="-2 -2 28 28" width={28 * s} height={28 * s} style={{position: 'absolute', left: x - (hot[0] + 2) * s, top: y - (hot[1] + 2) * s, filter: `drop-shadow(0 2px 3px ${SHADOW(0.35)})`, overflow: 'visible'}}>
       {k === 'arrow' ? <path d={P.arrow} fill={C.ink} stroke="#fff" strokeWidth={1.7} strokeLinejoin="round" />
         : k === 'text' ? <g fill="none" strokeLinecap="round"><path d="M8 3c2.500 0 4 1 4 3v12c0 2-1.500 3-4 3M16 3c-2.500 0-4 1-4 3v12c0 2 1.500 3 4 3" stroke="#fff" strokeWidth={4} /><path d="M8 3c2.500 0 4 1 4 3v12c0 2-1.500 3-4 3M16 3c-2.500 0-4 1-4 3v12c0 2 1.500 3 4 3" stroke={C.ink} strokeWidth={1.7} /></g>
         : k === 'cross' ? <g strokeLinecap="round"><path d="M12 2v20M2 12h20" stroke="#fff" strokeWidth={4.200} /><path d="M12 2v20M2 12h20" stroke={C.ink} strokeWidth={1.800} /></g>
@@ -95,16 +98,16 @@ export const AppWindow: React.FC<{name: string; meta: Meta; f: number; keys: Cam
   const [mx, my] = px([cx, cy]);
   const clicks = Object.entries(meta.marks).filter(([m]) => m.startsWith('click') || m === 'down').map(([, v]) => v);
   return (
-    <div style={{position: 'absolute', left: WIN.x, top: WIN.y, width: WIN.w, height: WIN.h, borderRadius: 18, overflow: 'hidden', background: '#fff', boxShadow: '0 2px 6px rgba(40,30,120,.12), 0 30px 80px rgba(40,30,120,.28)', ...style}}>
+    <div style={{position: 'absolute', left: WIN.x, top: WIN.y, width: WIN.w, height: WIN.h, borderRadius: WIN.r, overflow: 'hidden', background: '#fff', boxShadow: `0 2px 6px ${SHADOW(0.1)}, 0 30px 80px ${SHADOW(0.24)}`, ...style}}>
       <div style={{position: 'absolute', left: WIN.w / 2 - c.x * k, top: WIN.h / 2 - c.y * k, width: 1440 * k, height: 810 * k}}><Shot name={name} f={f} last={meta.frames.length - 1} /></div>
       {overlay?.(px, c.z)}
       {clicks.map((t) => {
         const p = prog(f, t, t + 26); if (f < t || p >= 1) return null;
         const [x, y] = px([meta.frames[t][0], meta.frames[t][1]]); const r = (12 + 44 * p) * Math.sqrt(c.z);
-        return <div key={t} style={{position: 'absolute', left: x - r, top: y - r, width: 2 * r, height: 2 * r, borderRadius: '50%', border: `${5 * (1 - p) + 1}px solid ${C.purple}`, background: `rgba(76,63,224,${0.2 * (1 - p)})`, opacity: 1 - p}} />;
+        return <div key={t} style={{position: 'absolute', left: x - r, top: y - r, width: 2 * r, height: 2 * r, borderRadius: '50%', border: `${5 * (1 - p) + 1}px solid ${C.primary}`, background: `rgba(47,74,99,${0.2 * (1 - p)})`, opacity: 1 - p}} />;
       })}
       {hide ? null : <Cursor x={mx} y={my} css={css} down={!!down} size={40 * Math.sqrt(c.z)} />}
-      <div style={{position: 'absolute', inset: 0, borderRadius: 18, boxShadow: 'inset 0 0 0 1px rgba(40,30,120,.14)'}} />
+      <div style={{position: 'absolute', inset: 0, borderRadius: WIN.r, boxShadow: `inset 0 0 0 1px ${SHADOW(0.14)}`}} />
     </div>
   );
 };
@@ -122,11 +125,11 @@ export const Trace: React.FC<{pts: [number, number][]; t?: number; from?: number
   </svg>;
 };
 export const Tag: React.FC<{x: number; y: number; color: string; p: number; children: React.ReactNode; size?: number}> = ({x, y, color, p, children, size = 28}) => (
-  <div style={{position: 'absolute', left: x, top: y, transform: `translate(-50%, -50%) translateY(${(1 - p) * 14}px) scale(${0.92 + 0.08 * p})`, opacity: p, fontFamily: FONT, fontWeight: 800, fontSize: size, color: '#fff', background: color, padding: '9px 20px 10px', borderRadius: 999, whiteSpace: 'nowrap', boxShadow: '0 6px 20px rgba(20,18,50,.3)'}}>{children}</div>
+  <div style={{position: 'absolute', left: x, top: y, transform: `translate(-50%, -50%) translateY(${(1 - p) * 14}px) scale(${0.92 + 0.08 * p})`, opacity: p, fontFamily: FONT, fontWeight: 700, fontSize: size, color: '#fff', background: color, padding: '9px 20px 10px', borderRadius: 999, whiteSpace: 'nowrap', boxShadow: `0 6px 20px ${SHADOW(0.3)}`}}>{children}</div>
 );
 export const Credit: React.FC<{dark?: boolean; children: React.ReactNode; style?: React.CSSProperties}> = ({dark, children, style}) => (
   <div style={{position: 'absolute', right: 160, top: 1056, fontFamily: FONT, fontWeight: 400, fontSize: 15, color: dark ? '#fff' : C.muted, whiteSpace: 'nowrap', ...style}}>{children}</div>
 );
 
 // フォントの読み込みに使う、映像に出る文字の一覧
-export const TEXTS = " !\"#$%&'()*+,-./0123456789:;<=>?ABCDEFGHIJKLMNOPRSTUVWXY[]_`abcdefghijklmnopqrstuvwxyz{|}©×→、。〜いうえかがきくぐけこさしじすせそただちっつてでとなにねのはぱびふへまみむめもよらりるれわをんアイキクコゴサスソタデトナネピプボマュラリルン・ー一上中丸交伏位体作保値像元入全写冬出前割加動化区印収取可号合同名囲図国土地変外多大始存季少峠工広底座引強形待得心応性意成戻所折拡描教時景更未枠標止残注海消渋滑点獲率現理由画番直真短確秒窓答算終組経続線縮置能自舗色葉装見言計調走起距路車転込通連道選避部釈重量録鎖閉間院隠離面頼高（）：";
+export const TEXTS = " !\"#$%&'()*+,-./0123456789:;<=>?ABCDEFGHIJKLMNOPRSTUVWXY[]_`abcdefghijklmnopqrstuvwxyz{|}©×→、。〜いうえかがきくぐけこさしじすせそただちっつてでとなにねのはぱびふへまみむめもよらりるれわをんアイキクコゴサスソタデトナネピプボマュラリルン・ー一上中丸交伏位体作保値像元入全写冬出前割加動化区印収取可号合同名囲図国土地変外多大始存季少峠工広底座引強形待得心応性意成戻所折拡描教時景更未枠標止残注海消渋滑点獲率現理由画番直真短確秒窓答算終組経続線縮置能自舗色葉装見言計調走起距路車転込通連道選避部釈重量録鎖閉間院隠離面頼高書（）：";
