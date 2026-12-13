@@ -4,12 +4,11 @@ import { stage } from './stage.mjs';
 // node fly.mjs name startKm seconds speed [hidePanel]
 const [name, km, sec, speed, hide] = process.argv.slice(2);
 // 航空写真は1段細かいタイルを使い、文字とパネルは動画で読める大きさにする
-const html = (s) => FLY_HTML(s).replace('type: "raster", tileSize: 256', `type: "raster", tileSize: ${process.env.TS || 128}`)
+const html = (s) => FLY_HTML(s).replace('const SPEED = 400', `const SPEED = ${+speed}`).replace('type: "raster", tileSize: 256', `type: "raster", tileSize: ${process.env.TS || 128}`)
   .replace('</style>', `.landmark{font-size:${hide ? 22 : 20}px!important}#panel{zoom:1.3;bottom:20px!important}.maplibregl-ctrl-top-right{display:none}${hide ? '#panel,#roadlegend,.maplibregl-ctrl-bottom-right{display:none!important}' : ''}</style>`);
 const S = await stage(name, { w: 1920, h: 1080, dsf: process.env.FAST ? 1 : 2, url: '/flyover', html, ready: () => __map.areTilesLoaded(), init: { fn: (x) => localStorage.setItem('cycling-planner-flyover', x), arg: fs.readFileSync('data/flyroute.json', 'utf8') } });
 const { page } = S;
 await page.waitForFunction(() => window.__fly && __map.loaded(), { timeout: 60000 });
-await page.select('#speed', speed);
 await page.evaluate(() => { __map.setLayoutProperty('labels', 'text-size', ['match', ['get', 'vt_code'], [210, 220, 800], 20, 17]); });
 for (let i = 0; i < 60 && !(await page.evaluate(() => __fly.landmarks().length)); i++) await sleep(500);
 // 通る範囲のタイルを先に読んでおく
