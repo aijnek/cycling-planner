@@ -18,12 +18,12 @@ const RAD = Math.PI / 180;
 const meters = (a, b) => Math.hypot((b[1] - a[1]) * Math.cos(b[0] * RAD), b[0] - a[0]) * RAD * 6371000;
 
 // coordsは [[lat, lon, ele]]。eleがnullの点は除いて渡す。返すのは
-// xs: 各点のスタートからの距離(m)、grid: 一定間隔に取り直した点 {x, ele, grade}、max: 最大の上り勾配(%)、
+// xs: 各点のスタートからの距離(m)、grid: 一定間隔に取り直した点 {x, ele, grade}、max: 最大の上り勾配(%)、maxAt: その位置(m)、
 // climbs: 上り区間 {from, to: スタートからの距離(m), gain: 標高差(m), avg, max: 平均・最大勾配(%)}
 export function analyze(coords) {
   let total = 0;
   const xs = coords.map((c, i) => (i ? (total += meters(coords[i - 1], c)) : 0));
-  if (coords.length < 2 || total <= 0) return { xs, grid: [], max: null, climbs: [] };
+  if (coords.length < 2 || total <= 0) return { xs, grid: [], max: null, maxAt: null, climbs: [] };
 
   // 一定間隔の点の標高 (線形補間)
   const step = Math.max(STEP_M, total / MAX_SAMPLES);
@@ -93,11 +93,17 @@ export function analyze(coords) {
     climbs.push({ from: grid[from].x, to: grid[to].x, gain, avg, max });
   }
 
-  const max = grid.reduce((m, p) => Math.max(m, p.grade), -Infinity);
-  return { xs, grid, max: max > 0 ? max : 0, climbs };
+  // 最大勾配はルート全体から取る。上り区間に入らない短い坂のこともあるので、位置も返す
+  const top = grid.reduce((m, p) => (p.grade > m.grade ? p : m));
+  return { xs, grid, max: Math.max(top.grade, 0), maxAt: top.x, climbs };
 }
 
-// ルートをband(m)以上の同じ長さの区間に分け、区間ごとの平均勾配を返す [{from, to, grade}]。標高プロファイルの塗り分けとカーソル位置の勾配に使う
+// gridの中でスタートからの距離xに最も近い点の勾配。最大勾配と同じ求め方の値になる
+export function gradeAt(grid, x) {
+  return grid[Math.min(grid.length - 1, Math.max(0, Math.round(x / grid[1].x)))].grade;
+}
+
+// ルートをband(m)以上の同じ長さの区間に分け、区間ごとの平均勾配を返す [{from, to, grade}]。標高プロファイルの塗り分けに使う
 export function bands(grid, band) {
   if (grid.length < 2) return [];
   const total = grid.at(-1).x, step = grid[1].x;

@@ -49,6 +49,7 @@
   #summary { display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: flex-end; }
   dl { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; white-space: nowrap; }
   dt { font-size: 11.5px; color: var(--muted); } dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  dd small { margin-left: 4px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
   #undo, #redo { display: grid; place-items: center; width: 32px; height: 30px; padding: 0; }
   #undo svg, #redo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #redo svg { transform: scaleX(-1); }
@@ -586,7 +587,8 @@ function drawSide() {
   const s = route?.stats;
   $("s-dist").textContent = s ? `${s.distance_km} km` : "-";
   $("s-asc").textContent = s && s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-";
-  $("s-grade").textContent = prof ? `${Math.round(prof.max)}%` : "-";
+  // 一覧に入らない短い坂のこともあるので、位置を添える
+  $("s-grade").innerHTML = prof ? `${Math.round(prof.max)}%<small>${(prof.maxAt / 1000).toFixed(1)} km地点</small>` : "-";
   // 取り込んだままの区間のうち、地図の道路に照合できなかった分
   $("unknownnote").hidden = !s?.unknown_km;
   $("unknownnote").textContent = s?.unknown_km ? `道路の情報が分からない区間が ${s.unknown_km} km あり、トンネル・未舗装・幹線道路には含まれていません。` : "";
@@ -620,7 +622,7 @@ const grip = L.circleMarker([0, 0], { radius: 8, color: "#4c3fe0", weight: 3, fi
 function showAt(i, dot = true) {
   const on = prof && i != null;
   $("profile-cursor").style.display = on ? "" : "none";
-  $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m / 勾配 ${Math.round(bandAt(prof.xs[i]).grade) || 0}%` : "";
+  $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m / 勾配 ${Math.round(grade.gradeAt(prof.grid, prof.xs[i])) || 0}%` : "";
   if (!on) return hoverDot.remove();
   const x = (prof.xs[i] / prof.xs.at(-1)) * 600;
   $("profile-cursor").setAttribute("x1", x);
@@ -664,8 +666,6 @@ function selectClimb(i) {
   draw();
   if (selClimb != null) map.fitBounds(climbPoints(prof.climbs[i]), { padding: [40, 40] });
 }
-
-const bandAt = (x) => prof.bands.find((b) => x <= b.to) ?? prof.bands.at(-1);
 
 function drawProfile() {
   showAt();
