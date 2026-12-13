@@ -1,6 +1,27 @@
-// 標高プロファイルの計算と描画。メイン画面 (index.html) と3D走行イメージ (flyover.html) で同じ見た目にする
+// ルートの線の色と標高プロファイル。メイン画面 (index.html) と3D走行イメージ (flyover.html) で同じ見た目にする
 import { analyze, bands, gradeClass } from "./grade.js";
 export { gradeAt } from "./grade.js";
+
+// 道路の種類 (server.jsのroadSectionsのkinds) ごとの線の色。1つの区間に複数当たる場合 (幹線道路のトンネルなど) は先に挙げたものを使う。
+// dashArrayは線の幅4pxのときの破線の長さ (px)
+export const ROAD_STYLES = [
+  ["tunnel", "トンネル", { color: "#1d2433", dashArray: "8 6" }],
+  ["unpaved", "未舗装", { color: "#a8642a" }],
+  ["busy", "幹線道路", { color: "#e5484d" }],
+  ["unknown", "不明", { color: "#98a2b3" }],
+  ["", "一般道", { color: "#4c3fe0" }],
+];
+export const roadStyle = (kinds) => ROAD_STYLES.find(([k]) => !k || kinds.includes(k));
+
+// 地図の凡例の項目。road (ルートの区間 {kinds}) にある種類だけを出す
+export function roadLegendRows(road) {
+  const shown = new Set(road.map((r) => roadStyle(r.kinds)[0]));
+  return ROAD_STYLES.filter(([k]) => shown.has(k)).map(([, label, { color, dashArray }]) => {
+    const row = document.createElement("div");
+    row.innerHTML = `<i style="border-top-style: ${dashArray ? "dashed" : "solid"}; border-top-color: ${color}"></i>${label}`;
+    return row;
+  });
+}
 
 // 勾配の4段階 (grade.jsのgradeClass) の色と凡例
 const GRADE_COLORS = ["#d4d2f4", "#f6c445", "#ee8434", "#d43a3a"];

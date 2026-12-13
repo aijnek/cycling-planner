@@ -26,6 +26,9 @@
   label { color: #4a5266; }
   #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: 6px; box-shadow: 0 1px 6px #0003; }
   #msg:empty { display: none; }
+  #roadlegend { position: absolute; top: 12px; left: 12px; padding: 3px 8px; border-radius: 6px; background: #fffffff0; box-shadow: 0 1px 4px #0004; font-size: 11.5px; line-height: 1.7; }
+  #roadlegend:empty { display: none; }
+  #roadlegend i { display: inline-block; width: 18px; margin-right: 5px; border-top-width: 4px; vertical-align: middle; }
   #landmarks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   #landmarks.hidden { visibility: hidden; }
   .landmark {
@@ -43,6 +46,7 @@
 <body>
 <div id="map"></div>
 <div id="landmarks"></div>
+<div id="roadlegend"></div>
 <p id="msg"></p>
 <div id="panel">
   <div class="row" style="justify-content: space-between">
@@ -78,7 +82,7 @@
 </div>
 <script type="module">
 import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
-import { profileOf, drawProfile, gradeAt, GRADE_LEGEND } from "/profile.js";
+import { profileOf, drawProfile, gradeAt, GRADE_LEGEND, roadStyle, roadLegendRows } from "/route-view.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("ja-JP");
@@ -99,7 +103,7 @@ async function loadRoute() {
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
-      return { name: q.get("name") || `${j.stats.distance_km} km`, coords: j.coords };
+      return { name: q.get("name") || `${j.stats.distance_km} km`, coords: j.coords, road: j.road };
     } catch (e) {
       loadError = `指定した地点のルートを計算できませんでした（${e.message}）。代わりに下のルートを表示しています。`;
     }
@@ -114,8 +118,22 @@ async function loadRoute() {
   return { name: "サンプル: 林道鋸山線（奥多摩駅側から大ダワ方面へ）", coords };
 }
 
-const { name, coords } = await loadRoute(); // [[lat, lon, ele]]
+const { name, coords, road } = await loadRoute(); // coords: [[lat, lon, ele]]、road: 道路の種類の区間 [{from, to: coordsの番号, kinds}]
 $("title").textContent = name || "ルート";
+
+// ルートの線はメイン画面と同じく道路の種類で塗り分ける。道路の情報がなければ (サンプルや古いタブから開いたとき) 一般道の色の1本の線にする
+const routeLine = {
+  type: "FeatureCollection",
+  features: (road?.length ? road : [{ from: 0, to: coords.length - 1, kinds: [] }]).map((r) => {
+    const { color, dashArray } = roadStyle(r.kinds)[2];
+    return {
+      type: "Feature",
+      properties: { color, dashed: !!dashArray },
+      geometry: { type: "LineString", coordinates: coords.slice(r.from, r.to + 1).map(([la, lo]) => [lo, la]) },
+    };
+  }),
+};
+if (road?.length) $("roadlegend").replaceChildren(...roadLegendRows(road));
 
 // 線に沿った距離 (m)
 const R = 6371008.8, rad = Math.PI / 180;
@@ -453,13 +471,15 @@ const map = new maplibregl.Map({
         type: "vector", minzoom: 4, maxzoom: 16, attribution: '<a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank">国土地理院最適化ベクトルタイル</a>',
         tiles: ["pmtiles://https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/optimal_bvmap-v1.pmtiles/{z}/{x}/{y}"],
       },
-      route: { type: "geojson", data: { type: "LineString", coordinates: coords.map(([la, lo]) => [lo, la]) } },
+      route: { type: "geojson", data: routeLine },
       rider: { type: "geojson", data: { type: "Point", coordinates: [start[1], start[0]] } },
     },
     layers: [
       { id: "photo", type: "raster", source: "photo" },
       { id: "route-casing", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 7, "line-opacity": 0.9 } },
-      { id: "route", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ff5a1f", "line-width": 4 } },
+      { id: "route", type: "line", source: "route", filter: ["!", ["get", "dashed"]], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 4 } },
+      // トンネル。破線の長さは線の幅に対する比で、メイン画面の 8px 6px に合わせる
+      { id: "route-dashed", type: "line", source: "route", filter: ["get", "dashed"], paint: { "line-color": ["get", "color"], "line-width": 4, "line-dasharray": [2, 1.5] } },
       { id: "rider", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": "#4c3fe0", "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } },
       {
         id: "labels", type: "symbol", source: "gsivt", "source-layer": "Anno", filter: labelFilter(labelArea(0)),

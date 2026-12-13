@@ -286,18 +286,9 @@ const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z
   attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>',
 });
 L.control.layers({ "地図": street, "航空写真": photo }, null, { collapsed: false }).addTo(map);
-// ルートの線は道路の種類で塗り分け、地図の右下に凡例を出す。凡例にはルートにある種類だけを出す
+// ルートの線は道路の種類で塗り分け (色はroute-view.js)、地図の右下に凡例を出す。凡例にはルートにある種類だけを出す
 const roadLegend = L.control({ position: "bottomright" });
 roadLegend.onAdd = () => L.DomUtil.create("div", "roadlegend");
-// 種類ごとの線の色。1つの区間に複数当たる場合 (幹線道路のトンネルなど) は先に挙げたものを使う
-const ROAD_STYLES = [
-  ["tunnel", "トンネル", { color: "#1d2433", dashArray: "8 6" }],
-  ["unpaved", "未舗装", { color: "#a8642a" }],
-  ["busy", "幹線道路", { color: "#e5484d" }],
-  ["unknown", "不明", { color: "#98a2b3" }],
-  ["", "一般道", { color: "#4c3fe0" }],
-];
-const roadStyle = (kinds) => ROAD_STYLES.find(([k]) => !k || kinds.includes(k));
 map.attributionControl.addAttribution('routing: <a href="https://brouter.de">BRouter</a>');
 // 狭い画面で地図の下に出す内容を切り替える
 $("tabs").onclick = (e) => {
@@ -333,7 +324,7 @@ view3dControl.onAdd = () => {
     e.preventDefault();
     if (!route || routePending) return;
     try {
-      localStorage.setItem("cycling-planner-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords }));
+      localStorage.setItem("cycling-planner-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords, road: route.road }));
     } catch {
       return setStatus("ルートが大きすぎて3D表示に渡せません", true);
     }
@@ -359,13 +350,13 @@ const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} $
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
-let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m), grid, max, climbs, bands} (profile.jsのprofileOfの結果)
+let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m), grid, max, climbs, bands} (route-view.jsのprofileOfの結果)
 let profRoute = null;     // profを求めたルート
 let selClimb = null;      // 一覧で選んだ上り区間の番号
 let selRoad = null;       // ルート情報で選んだ種類 (tunnel, unpaved, busy)。上り区間とは同時に選ばない
 let selFor = null;        // 選んだときのルート。ルートが変わったら選択を外す
-let profileLib = null;    // profile.js。読み込めたら標高プロファイルを描き直す
-import("/profile.js").then((m) => { profileLib = m; $("legend").innerHTML = m.GRADE_LEGEND; draw(); });
+let view = null;          // route-view.js (線の色と標高プロファイル)。読み込めたら描き直す
+import("/route-view.js").then((m) => { view = m; $("legend").innerHTML = m.GRADE_LEGEND; draw(); });
 // 交通量とトンネル回避は画面に出さず、AIへの依頼でだけ変えられる
 const DEFAULT_PREFS = { traffic: "very_low", avoid_tunnels: true };
 const prefs = { ...DEFAULT_PREFS };
@@ -456,8 +447,8 @@ function draw() {
     // 計算し直している間は、前のルートを薄くする
     const casing = L.polyline(ll, { color: "#fff", weight: 8, opacity: routePending ? 0.4 : 0.9, interactive: false }).addTo(lines);
     const style = { weight: 4, opacity: routePending ? 0.35 : 1, interactive: false };
-    const strokes = route.road
-      ? route.road.map((r) => L.polyline(ll.slice(r.from, r.to + 1), { ...style, ...roadStyle(r.kinds)[2] }).addTo(lines))
+    const strokes = route.road && view
+      ? route.road.map((r) => L.polyline(ll.slice(r.from, r.to + 1), { ...style, ...view.roadStyle(r.kinds)[2] }).addTo(lines))
       : [L.polyline(ll, { ...style, color: "#4c3fe0" }).addTo(lines)];
     // 矢印は暗い色で縁取った白い「>」を線の上に載せる。計算し直している間は出さない
     if (!routePending) arrows = [["#1d2433", 8], ["#fff", 3]].map(([color, weight]) => L.polyline([], { color, weight, interactive: false }).addTo(lines));
@@ -649,7 +640,7 @@ const grip = L.circleMarker([0, 0], { radius: 8, color: "#4c3fe0", weight: 3, fi
 function showAt(i, dot = true) {
   const on = prof && i != null;
   $("profile-cursor").style.display = on ? "" : "none";
-  $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m / 勾配 ${Math.round(profileLib.gradeAt(prof.grid, prof.xs[i])) || 0}%` : "";
+  $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m / 勾配 ${Math.round(view.gradeAt(prof.grid, prof.xs[i])) || 0}%` : "";
   if (!on) return hoverDot.remove();
   const x = (prof.xs[i] / prof.xs.at(-1)) * 600;
   $("profile-cursor").setAttribute("x1", x);
@@ -672,9 +663,9 @@ function analyzeRoute() {
     selFor = route;
     selClimb = selRoad = null;
   }
-  if (!profileLib || profRoute === route) return;
+  if (!view || profRoute === route) return;
   profRoute = route;
-  prof = profileLib.profileOf(route?.coords ?? []);
+  prof = view.profileOf(route?.coords ?? []);
 }
 
 // 上り区間の線。両端は区間の始まりと終わりの距離にあたる位置を補う
@@ -718,20 +709,15 @@ function selectRoad(kind) {
 for (const b of document.querySelectorAll("button.road")) b.onclick = () => selectRoad(b.dataset.road);
 
 function drawRoadLegend() {
-  if (!route?.road) return roadLegend.remove();
-  const shown = new Set(route.road.map((r) => roadStyle(r.kinds)[0]));
-  roadLegend.addTo(map).getContainer().replaceChildren(...ROAD_STYLES.filter(([k]) => shown.has(k)).map(([, label, { color, dashArray }]) => {
-    const row = document.createElement("div");
-    row.innerHTML = `<i style="border-top-style: ${dashArray ? "dashed" : "solid"}; border-top-color: ${color}"></i>${label}`;
-    return row;
-  }));
+  if (!route?.road || !view) return roadLegend.remove();
+  roadLegend.addTo(map).getContainer().replaceChildren(...view.roadLegendRows(route.road));
 }
 
 function drawProfile() {
   showAt();
   $("legend").hidden = $("climbs").hidden = !prof;
-  if (!profileLib) return;
-  const shape = profileLib.drawProfile(prof);
+  if (!view) return;
+  const shape = view.drawProfile(prof);
   if (!shape) {
     $("profile-sel").replaceChildren();
     $("s-ele").textContent = "-";

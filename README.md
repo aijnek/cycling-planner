@@ -74,7 +74,7 @@ npm start
 | `server.js` | APIサーバー。経路計算の中継、曲がり角の案内の作成、場所の検索、Claudeとのやり取り |
 | `fit.js` | FITのコースファイルを作る（ブラウザで書き出しに使う） |
 | `grade.js` | 勾配と上り区間を求める（画面の標高プロファイルとAIへの集計で共通） |
-| `profile.js` | 標高プロファイルを勾配で塗り分けて描く（メイン画面と3D走行イメージで共通） |
+| `route-view.js` | ルートの線の色と、勾配で塗り分けた標高プロファイル（メイン画面と3D走行イメージで共通） |
 | `profile.brf` | BRouterの経路プロファイル。編集後は `docker compose restart` |
 | `compose.yaml`, `brouter/` | BRouterのコンテナと地図データの取得 |
 | `features/` | 峠・林道の一覧（`features.json`）の生成 |
