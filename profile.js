@@ -1,0 +1,52 @@
+// 標高プロファイルの計算と描画。メイン画面 (index.html) と3D走行イメージ (flyover.html) で同じ見た目にする
+import { analyze, bands, gradeClass } from "./grade.js";
+export { gradeAt } from "./grade.js";
+
+// 勾配の4段階 (grade.jsのgradeClass) の色と凡例
+const GRADE_COLORS = ["#d4d2f4", "#f6c445", "#ee8434", "#d43a3a"];
+const GRADE_LABELS = ["3%未満", "3〜6%", "6〜9%", "9%以上"];
+export const GRADE_LEGEND = `勾配${GRADE_LABELS.map((l, i) => `<span><i style="background: ${GRADE_COLORS[i]}"></i>${l}</span>`).join("")}`;
+
+// coordsは [[lat, lon, ele]]。標高のない点を除いて勾配と上り区間を求める。返すのは
+// {pts: 標高のある点, xs, grid, max, maxAt, climbs (grade.jsのanalyzeの結果), bands: 塗り分けの区間}。求められなければnull
+export function profileOf(coords) {
+  const pts = coords.filter((c) => c[2] != null);
+  const a = pts.length >= 2 ? analyze(pts) : null;
+  // 200m以上、全体の1/300以上の長さの区間ごとに、平均勾配で塗り分ける
+  return a?.grid.length ? { pts, ...a, bands: bands(a.grid, Math.max(200, a.xs.at(-1) / 300)) } : null;
+}
+
+// viewBox 0 0 600 100 のSVGの中の #profile-path (標高の線)、#profile-area (線より下を切り抜くclipPathの形)、
+// #profile-grades (勾配の帯を入れる) を描く。profがnullなら消す。返すのは {lo, hi: 最低・最高標高, X: 距離(m)からx座標への変換}
+export function drawProfile(prof) {
+  const $ = (id) => document.getElementById(id);
+  if (!prof) {
+    $("profile-path").setAttribute("d", "");
+    $("profile-area").setAttribute("d", "");
+    $("profile-grades").replaceChildren();
+    return null;
+  }
+  const { pts, xs } = prof;
+  const dist = xs.at(-1);
+  const eles = pts.map((c) => c[2]);
+  const lo = Math.min(...eles), hi = Math.max(...eles);
+  const y = (e) => (96 - ((e - lo) / (hi - lo || 1)) * 90).toFixed(1);
+  const X = (d) => (d / dist) * 600;
+  const d = pts.map((c, i) => `${i ? "L" : "M"}${X(xs[i]).toFixed(1)} ${y(c[2])}`).join("");
+  $("profile-path").setAttribute("d", d);
+  $("profile-area").setAttribute("d", `${d}L600 100L0 100Z`);
+
+  // 標高の下側を、勾配の段階が同じ区間が続く範囲ごとの縦の帯で塗る
+  const rects = [];
+  for (const b of prof.bands) {
+    const cls = gradeClass(b.grade);
+    if (rects.at(-1)?.cls === cls) rects.at(-1).to = b.to;
+    else rects.push({ cls, from: b.from, to: b.to });
+  }
+  $("profile-grades").replaceChildren(...rects.map(({ cls, from, to }) => {
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    for (const [k, v] of [["x", X(from)], ["width", X(to) - X(from)], ["y", 0], ["height", 100], ["fill", GRADE_COLORS[cls]]]) r.setAttribute(k, v);
+    return r;
+  }));
+  return { lo, hi, X };
+}

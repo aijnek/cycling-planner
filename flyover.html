@@ -20,7 +20,9 @@
   button#play { min-width: 5.5em; background: #4c3fe0; border-color: #4c3fe0; color: #fff; }
   #seek { flex: 1; min-width: 160px; }
   #readout { font-variant-numeric: tabular-nums; color: #4a5266; }
-  #profile { width: 100%; height: 48px; display: block; cursor: pointer; }
+  #profile { width: 100%; height: 48px; display: block; background: #f6f7f9; border-radius: 6px; cursor: pointer; }
+  #legend { display: flex; gap: 10px; margin-left: auto; font-size: 11.5px; color: #667085; white-space: nowrap; }
+  #legend i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; }
   label { color: #4a5266; }
   #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: 6px; box-shadow: 0 1px 6px #0003; }
   #msg:empty { display: none; }
@@ -48,7 +50,9 @@
     <span id="readout"></span>
   </div>
   <svg id="profile" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="標高プロファイル">
-    <path id="profile-path" fill="#4c3fe033" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+    <clipPath id="profile-clip"><path id="profile-area"/></clipPath>
+    <g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g>
+    <path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
     <line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
   </svg>
   <div class="row">
@@ -69,10 +73,12 @@
       <option value="1.5" selected>1.5倍</option>
       <option value="2">2倍</option>
     </select></label>
+    <span id="legend"></span>
   </div>
 </div>
 <script type="module">
 import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
+import { profileOf, drawProfile, gradeAt, GRADE_LEGEND } from "/profile.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("ja-JP");
@@ -481,15 +487,11 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 
 // ---- 標高プロファイル ----
-{
-  const eles = coords.map((c) => c[2]).filter((e) => e != null);
-  const lo = Math.min(...eles), hi = Math.max(...eles), span = Math.max(hi - lo, 50);
-  const y = (e) => (92 - ((e ?? lo) - lo) / span * 84).toFixed(1);
-  const step = Math.max(1, Math.floor(coords.length / 600));
-  const idx = coords.map((_, i) => i).filter((i) => i % step === 0 || i === coords.length - 1);
-  const d = idx.map((i, k) => `${k ? "L" : "M"}${((xs[i] / total) * 600).toFixed(1)} ${y(coords[i][2])}`).join("");
-  $("profile-path").setAttribute("d", `${d}L600 100L0 100Z`);
-}
+// メイン画面と同じく勾配で塗り分ける。profの距離は標高のある点だけで測るので、位置posは全体に対する割合で読み替える
+const prof = profileOf(coords);
+drawProfile(prof);
+$("legend").innerHTML = prof ? GRADE_LEGEND : "";
+const gradeAtPos = (d) => (prof ? Math.round(gradeAt(prof.grid, (d / total) * prof.xs.at(-1))) || 0 : null);
 
 // ---- 再生 ----
 // back: 自転車の後ろのカメラまでの距離, height: 自転車からのカメラの高さ (m)
@@ -552,7 +554,8 @@ function render(snap = false, dt = 0) {
   $("seek").value = Math.round((pos / total) * 1000);
   $("profile-cursor").setAttribute("x1", (pos / total) * 600);
   $("profile-cursor").setAttribute("x2", (pos / total) * 600);
-  $("readout").textContent = `${(pos / 1000).toFixed(1)} / ${(total / 1000).toFixed(1)} km　標高 ${p[2] != null ? fmt(Math.round(p[2])) + " m" : "-"}`;
+  const g = gradeAtPos(pos);
+  $("readout").textContent = `${(pos / 1000).toFixed(1)} / ${(total / 1000).toFixed(1)} km　標高 ${p[2] != null ? fmt(Math.round(p[2])) + " m" : "-"}${g != null ? `　勾配 ${g}%` : ""}`;
 }
 
 function frame(t) {

@@ -63,8 +63,6 @@
   #profrow { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-start; }
   #profwrap { position: relative; flex: 1 1 360px; min-width: 0; }
   /* 勾配の段階の色。標高プロファイルの塗りと凡例に使う */
-  .g0 { fill: #d4d2f4; background: #d4d2f4; } .g1 { fill: #f6c445; background: #f6c445; }
-  .g2 { fill: #ee8434; background: #ee8434; } .g3 { fill: #d43a3a; background: #d43a3a; }
   #legend { display: flex; gap: 10px; align-items: center; margin-left: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
   #legend i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; }
   /* 上り区間の一覧は標高プロファイルの右に置き、高さはプロファイルに合わせてスクロールさせる */
@@ -235,7 +233,7 @@
       <div><dt>幹線道路</dt><dd><button class="road" id="s-busy" data-road="busy" aria-pressed="false" title="地図と標高プロファイルで幹線道路の区間を示します" disabled>-</button></dd></div>
       <div><dt>標高</dt><dd id="s-ele">-</dd></div>
     </dl>
-    <div id="legend" hidden>勾配<span><i class="g0"></i>3%未満</span><span><i class="g1"></i>3〜6%</span><span><i class="g2"></i>6〜9%</span><span><i class="g3"></i>9%以上</span></div>
+    <div id="legend" hidden></div>
   </div>
   <p class="hint" id="unknownnote" hidden></p>
   <div id="profrow">
@@ -361,13 +359,13 @@ const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} $
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
-let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m), grid, max, climbs (grade.jsのanalyzeの結果), bands: 塗り分けの区間}
+let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m), grid, max, climbs, bands} (profile.jsのprofileOfの結果)
 let profRoute = null;     // profを求めたルート
 let selClimb = null;      // 一覧で選んだ上り区間の番号
 let selRoad = null;       // ルート情報で選んだ種類 (tunnel, unpaved, busy)。上り区間とは同時に選ばない
 let selFor = null;        // 選んだときのルート。ルートが変わったら選択を外す
-let grade = null;         // grade.js。読み込めたら標高プロファイルを描き直す
-import("/grade.js").then((m) => { grade = m; draw(); });
+let profileLib = null;    // profile.js。読み込めたら標高プロファイルを描き直す
+import("/profile.js").then((m) => { profileLib = m; $("legend").innerHTML = m.GRADE_LEGEND; draw(); });
 // 交通量とトンネル回避は画面に出さず、AIへの依頼でだけ変えられる
 const DEFAULT_PREFS = { traffic: "very_low", avoid_tunnels: true };
 const prefs = { ...DEFAULT_PREFS };
@@ -651,7 +649,7 @@ const grip = L.circleMarker([0, 0], { radius: 8, color: "#4c3fe0", weight: 3, fi
 function showAt(i, dot = true) {
   const on = prof && i != null;
   $("profile-cursor").style.display = on ? "" : "none";
-  $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m / 勾配 ${Math.round(grade.gradeAt(prof.grid, prof.xs[i])) || 0}%` : "";
+  $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m / 勾配 ${Math.round(profileLib.gradeAt(prof.grid, prof.xs[i])) || 0}%` : "";
   if (!on) return hoverDot.remove();
   const x = (prof.xs[i] / prof.xs.at(-1)) * 600;
   $("profile-cursor").setAttribute("x1", x);
@@ -674,12 +672,9 @@ function analyzeRoute() {
     selFor = route;
     selClimb = selRoad = null;
   }
-  if (!grade || profRoute === route) return;
+  if (!profileLib || profRoute === route) return;
   profRoute = route;
-  const pts = (route?.coords ?? []).filter((c) => c[2] != null);
-  const a = pts.length >= 2 ? grade.analyze(pts) : null;
-  // 標高プロファイルは200m以上、全体の1/300以上の長さの区間ごとに、平均勾配で塗り分ける
-  prof = a?.grid.length ? { pts, ...a, bands: grade.bands(a.grid, Math.max(200, a.xs.at(-1) / 300)) } : null;
+  prof = profileLib.profileOf(route?.coords ?? []);
 }
 
 // 上り区間の線。両端は区間の始まりと終わりの距離にあたる位置を補う
@@ -735,39 +730,17 @@ function drawRoadLegend() {
 function drawProfile() {
   showAt();
   $("legend").hidden = $("climbs").hidden = !prof;
-  if (!prof) {
-    $("profile-path").setAttribute("d", "");
-    $("profile-area").setAttribute("d", "");
-    $("profile-grades").replaceChildren();
+  if (!profileLib) return;
+  const shape = profileLib.drawProfile(prof);
+  if (!shape) {
     $("profile-sel").replaceChildren();
     $("s-ele").textContent = "-";
     return;
   }
-  const { pts, xs, climbs } = prof;
+  const { lo, hi, X } = shape;
+  const { xs, climbs } = prof;
   const dist = xs.at(-1);
-  const eles = pts.map((c) => c[2]);
-  const lo = Math.min(...eles), hi = Math.max(...eles);
-  const y = (e) => (96 - ((e - lo) / (hi - lo || 1)) * 90).toFixed(1);
-  const X = (d) => (d / dist) * 600;
-  const d = pts.map((c, i) => `${i ? "L" : "M"}${X(xs[i]).toFixed(1)} ${y(c[2])}`).join("");
-  $("profile-path").setAttribute("d", d);
-  $("profile-area").setAttribute("d", `${d}L600 100L0 100Z`);
   $("s-ele").textContent = `${fmt(Math.round(lo))}〜${fmt(Math.round(hi))} m`;
-
-  // 標高の下側を、勾配の段階が同じ区間が続く範囲ごとの縦の帯で塗る
-  const rects = [];
-  for (const b of prof.bands) {
-    const cls = grade.gradeClass(b.grade);
-    if (rects.at(-1)?.cls === cls) rects.at(-1).to = b.to;
-    else rects.push({ cls, from: b.from, to: b.to });
-  }
-  const NS = "http://www.w3.org/2000/svg";
-  $("profile-grades").replaceChildren(...rects.map(({ cls, from, to }) => {
-    const r = document.createElementNS(NS, "rect");
-    r.setAttribute("class", `g${cls}`);
-    for (const [k, v] of [["x", X(from)], ["width", X(to) - X(from)], ["y", 0], ["height", 100]]) r.setAttribute(k, v);
-    return r;
-  }));
 
   // 選んだ上り区間か種類の区間。種類の区間は点の番号で表すので、ルートの線に沿った距離の割合でプロファイルの位置にする
   let sel = climbs[selClimb] ? [climbs[selClimb]] : [];
@@ -779,7 +752,7 @@ function drawProfile() {
     sel = parts.map((r) => ({ from: cum[r.from] * k, to: cum[r.to] * k }));
   }
   $("profile-sel").replaceChildren(...sel.map((c) => {
-    const r = document.createElementNS(NS, "rect");
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     // 短いトンネルも見えるように、幅は1以上にする
     for (const [k, v] of [["x", X(c.from)], ["width", Math.max(1, X(c.to) - X(c.from))], ["y", 0], ["height", 100]]) r.setAttribute(k, v);
     return r;
