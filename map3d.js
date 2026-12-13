@@ -93,10 +93,11 @@ export function createMap3d(el, { center, zoom, photo, nogoRadius, onHover, onFi
         { id: "highlight", type: "line", source: "highlight", layout: line, paint: { "line-color": "#ff8a00", "line-width": 22, "line-opacity": 0.9 } },
         { id: "nogo-fill", type: "fill", source: "nogos", paint: { "fill-color": "#cf222e", "fill-opacity": 0.2 } },
         { id: "nogo-line", type: "line", source: "nogos", paint: { "line-color": "#cf222e", "line-width": 1 } },
-        { id: "route-casing", type: "line", source: "route", layout: line, paint: { "line-color": "#fff", "line-width": 8, "line-opacity": 0.9 } },
-        { id: "route", type: "line", source: "route", filter: ["!", ["get", "dashed"]], layout: line, paint: { "line-color": ["get", "color"], "line-width": 4 } },
+        // 地形に貼った線は傾きの分だけ細く映るので、2Dの地図 (縁取り8px、線4px) より少し太くする
+        { id: "route-casing", type: "line", source: "route", layout: line, paint: { "line-color": "#fff", "line-width": 10, "line-opacity": 0.9 } },
+        { id: "route", type: "line", source: "route", filter: ["!", ["get", "dashed"]], layout: line, paint: { "line-color": ["get", "color"], "line-width": 5 } },
         // トンネル。破線の長さは線の幅に対する比で、2Dの地図の 8px 6px に合わせる
-        { id: "route-dashed", type: "line", source: "route", filter: ["get", "dashed"], paint: { "line-color": ["get", "color"], "line-width": 4, "line-dasharray": [2, 1.5] } },
+        { id: "route-dashed", type: "line", source: "route", filter: ["get", "dashed"], paint: { "line-color": ["get", "color"], "line-width": 5, "line-dasharray": [2, 1.5] } },
         {
           id: "arrows", type: "symbol", source: "arrows",
           layout: {
@@ -249,14 +250,36 @@ export function createMap3d(el, { center, zoom, photo, nogoRadius, onHover, onFi
       const camera = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
       return () => map.easeTo(camera);
     },
-    // 点の列 [[lat, lon]] が収まる位置と縮尺にする。向きと傾きは変えない。maxZoomはLeafletの縮尺
+    // 点の列 [[lat, lon]] が収まる位置と縮尺にする。向きと傾きは変えない。maxZoomはLeafletの縮尺。
+    // 傾けた視点では手前が大きく、奥行きが縮んで映るので、地面を平らとみなして画面上の位置を求め、すべての点が収まる最大の縮尺を探す
     fit(points, padding, maxZoom) {
-      const bounds = points.reduce((b, p) => b.extend(lngLat(p)), new maplibregl.LngLatBounds());
-      const camera = map.cameraForBounds(bounds, { padding, bearing: map.getBearing() });
-      if (!camera) return;
-      // cameraForBoundsは真上から見たときの縮尺を返す。傾けると手前が大きく映ってはみ出すので、傾きに応じて縮尺を下げる (60度で0.5)
-      const zoom = Math.min(camera.zoom - map.getPitch() / 120, maxZoom != null ? toGl(maxZoom) : Infinity);
-      map.easeTo({ center: camera.center, zoom, bearing: camera.bearing });
+      const rad = Math.PI / 180;
+      const mercator = ([lat, lon]) => [(lon + 180) / 360, (1 - Math.log(Math.tan((45 + lat / 2) * rad)) / Math.PI) / 2];
+      const all = points.map(mercator);
+      const mid = (k) => (Math.min(...all.map((m) => m[k])) + Math.max(...all.map((m) => m[k]))) / 2;
+      const [cx, cy] = [mid(0), mid(1)];
+      // 中心からの位置を、画面の右 (x) と奥 (y) の向きで表す
+      const sin = Math.sin(map.getBearing() * rad), cos = Math.cos(map.getBearing() * rad);
+      const local = all.map(([x, y]) => [(x - cx) * cos - (cy - y) * sin, (x - cx) * sin + (cy - y) * cos]);
+      const { clientWidth: w, clientHeight: h } = map.getContainer();
+      const pitch = map.getPitch() * rad;
+      const eye = h / 2 / Math.tan((map.getVerticalFieldOfView() / 2) * rad); // 視点から画面の中心の地面までの距離 (px)
+      const fits = (zoom) => local.every(([x, y]) => {
+        const scale = 512 * 2 ** zoom, depth = eye + y * scale * Math.sin(pitch);
+        return depth > eye / 10
+          && Math.abs((x * scale * eye) / depth) <= w / 2 - padding
+          && Math.abs((y * scale * Math.cos(pitch) * eye) / depth) <= h / 2 - padding;
+      });
+      let lo = 0, hi = maxZoom != null ? toGl(maxZoom) : map.getMaxZoom();
+      if (!fits(hi)) {
+        for (let i = 0; i < 20; i++) {
+          const z = (lo + hi) / 2;
+          if (fits(z)) lo = z;
+          else hi = z;
+        }
+        hi = lo;
+      }
+      map.easeTo({ center: [cx * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * cy))) / rad], zoom: hi });
     },
     // [lat, lon] を中心にし、縮尺がminZoom (Leafletの縮尺) より小さければそこまで拡大する
     moveTo(at, minZoom) {
