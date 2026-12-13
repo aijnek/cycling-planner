@@ -72,11 +72,11 @@
   #profile { display: block; width: 100%; height: var(--prof, 70px); min-height: 70px; max-height: 40vh; background: var(--bg); border-radius: 6px; cursor: crosshair; }
   #profile-tip { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 4px; background: #f6f7f9d9; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
   #profile-tip:empty { display: none; }
-  /* ルート沿いの補給地点。地図の印と標高プロファイルの目盛りに同じ色を使う */
-  .poi { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 10px/1 system-ui, sans-serif; border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
-  #map.far .poi { transform: scale(.55); font-size: 0; } /* 広い範囲を見ている間は小さな丸にする */
+  /* ルート沿いの補給・休憩地点。地図の印と標高プロファイルの目盛りに同じ色を使う */
+  .poi { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 12px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.45); }
+  #map.far .poi { transform: scale(.6); font-size: 0; } /* 広い範囲を見ている間は文字のない丸にする */
   .k-convenience_store { background: #e8590c; stroke: #e8590c; } .k-roadside_station { background: #2b8a3e; stroke: #2b8a3e; }
-  .k-drinking_water { background: #1c7ed6; stroke: #1c7ed6; }
+  .k-drinking_water { background: #1c7ed6; stroke: #1c7ed6; } .k-toilet { background: #9c36b5; stroke: #9c36b5; font-size: 10px; } .k-station { background: #495057; stroke: #495057; }
   /* 計算中やエラーの表示は地図の上端中央に重ねる。地図の操作ボタン (z-index 1000) より手前に置く */
   #status { grid-area: 1 / 2; place-self: start center; z-index: 1001; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 260px); margin: 10px 0 0; padding: 3px 10px; border-radius: 12px; background: #fffffff0; box-shadow: 0 1px 4px rgba(0,0,0,.3); color: var(--muted); font-size: 12.5px; pointer-events: none; }
   #status:empty { display: none; }
@@ -286,8 +286,10 @@ const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z
   attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>',
 });
 L.control.layers({ "地図": street, "航空写真": photo }, null, { collapsed: false }).addTo(map);
-// ルート沿いの補給地点。種類 (server.jsと同じ値) -> [名前, 地図の印の文字]
-const POI_KINDS = { convenience_store: ["コンビニ", "コ"], roadside_station: ["道の駅", "道"], drinking_water: ["水場", "水"] };
+// ルート沿いの補給・休憩地点。種類 (server.jsと同じ値) -> [名前, 地図の印の文字]
+const POI_KINDS = {
+  convenience_store: ["コンビニ", "コ"], roadside_station: ["道の駅", "道"], drinking_water: ["水場", "水"], toilet: ["トイレ", "WC"], station: ["駅", "駅"],
+};
 const pois = L.layerGroup().addTo(map);
 const togglePoiSize = () => map.getContainer().classList.toggle("far", map.getZoom() < 13);
 map.on("zoomend", togglePoiSize);
@@ -487,7 +489,7 @@ function draw() {
   drawSide();
 }
 
-// ---- ルート沿いの補給地点 ----
+// ---- ルート沿いの補給・休憩地点 ----
 
 let poiRoute = null; // 地図の印を作ったルート
 
@@ -503,9 +505,9 @@ function drawPois() {
     const where = `${p.d.map((d) => `${(d / 1000).toFixed(1)} km`).join("、")}地点、ルートから${p.off} m`;
     tip.append(p.name ?? label, document.createElement("br"), p.name ? `${label} ${where}` : where);
     L.marker([p.lat, p.lon], {
-      icon: L.divIcon({ className: "", html: `<div class="poi k-${p.kind}">${glyph}</div>`, iconSize: [18, 18], iconAnchor: [9, 9] }),
+      icon: L.divIcon({ className: "", html: `<div class="poi k-${p.kind}">${glyph}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }),
       zIndexOffset: -1000, // 地点のマーカーを隠さない
-    }).bindTooltip(tip, { direction: "top", offset: [0, -8] })
+    }).bindTooltip(tip, { direction: "top", offset: [0, -11] })
       .on("click", () => openMenu(L.latLng(p.lat, p.lon), p.name))
       .addTo(pois);
   }
@@ -741,7 +743,7 @@ function drawProfile() {
     return r;
   }));
 
-  // ルート沿いの補給地点を下端の目盛りで示す
+  // ルート沿いの補給・休憩地点を下端の目盛りで示す
   $("profile-pois").replaceChildren(...(route.pois ?? []).filter((p) => POI_KINDS[p.kind]).flatMap((p) => p.d.map((at) => {
     const l = document.createElementNS(NS, "line");
     const x = Math.min(X(at), 600).toFixed(1);

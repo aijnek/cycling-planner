@@ -554,7 +554,7 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
 // ---- ルート沿いの補給・休憩地点 ----
 
 const POI_KINDS = ["convenience_store", "roadside_station", "drinking_water", "toilet", "station"];
-const SUPPLY_KINDS = new Set(["convenience_store", "roadside_station", "drinking_water"]); // 補給できる地点。画面の地図にはこの種類だけを出す
+const SUPPLY_KINDS = new Set(["convenience_store", "roadside_station", "drinking_water"]); // 補給できる地点
 const POI_NEAR_M = 300; // ルートからこの距離以内の地点を、ルート沿いの地点とする
 const SUPPLY_GAP_M = 30_000; // 補給できる地点のない区間がこの距離以上続けば知らせる
 const POI_CELL = 0.01; // 地点を探すための格子の大きさ (度)
@@ -567,8 +567,7 @@ for (const p of pois) {
 }
 
 // ルートから300m以内の地点と、補給できる地点のない長い区間を求める。地点の一覧がなければnull。
-// 返すlistは画面に出す補給できる地点で、{kind, name?, lat, lon, off: ルートからの距離(m), d: [通る位置 (スタートからの距離, m)]}。
-// トイレと駅は、statsの数とAIの検索にだけ使う。
+// 返すlistは {kind, name?, lat, lon, off: ルートからの距離(m), d: [通る位置 (スタートからの距離, m)]}。
 // 同じ道を往復するルートでは、行きと帰りの両方の位置がdに入る
 function poisAlong(coords) {
   if (!pois.length) return null;
@@ -622,7 +621,7 @@ function poisAlong(coords) {
     if (to - from >= SUPPLY_GAP_M) gaps.push({ from_km: toKm(from), to_km: toKm(to), length_km: toKm(to - from), from: at(from), to: at(to) });
   }
   return {
-    list: list.filter((p) => SUPPLY_KINDS.has(p.kind)),
+    list,
     stats: {
       amenities_within_300m: Object.fromEntries(POI_KINDS.map((k) => [k, list.filter((p) => p.kind === k).length])),
       supply_gaps: gaps,
@@ -731,7 +730,7 @@ plan_route also returns max_grade_pct, the steepest grade on the whole route, wi
 
 When <map_state> has imported_track, the user imported an existing route from a GPX file and wants to modify it, not replace it. imported_track lists sample points along it in riding order, each with "at", its index on the full track. Between two consecutive waypoints that both have "at", with the second larger, the app keeps the imported line exactly as it is; every other stretch is computed by the routing engine. So keep "at" on the waypoints that have it, and to change one part, add a waypoint with "at" just before it and one just after it (any index on the track works, not only the sampled ones), with your new via points without "at" between them. Pick these two close to the part being changed. Dropping "at" from a waypoint, or removing such a waypoint next to a changed part, recomputes the whole stretch up to the neighbouring waypoints, so do that only when the user wants it. A no-go area on the imported line is detoured by itself: the app adds the two waypoints with "at" around it. If the user has reversed the imported route with the app's reverse button, the app also recomputes by itself the stretches of the kept line that would run against a one-way street, without adding waypoints, so imported_km can be smaller than the waypoints suggest. To shorten the ride, use a start or goal with a different "at". Tunnel, unpaved, busy-road and km_by_highway figures cover the whole route: for the stretches kept from the import, the app matches the imported line to the road map and reads the road attributes from it, so the tunnels list includes tunnels on kept stretches. imported_km is the distance kept from the import, and unknown_km is the part of it that could not be matched to a road (a road missing from the map, or a recording that strays from the road), which is left out of those figures. A tunnel, unpaved section or busy road on a kept stretch stays there until that part is recomputed, whatever the preferences say, because preferences only apply to computed stretches; to take one out, recompute just that part as described above. ascent_m is null when the file has no elevation. The user never sees "at" values, so describe places by name or label in your reply, and when unknown_km is more than a small share of the route, say that the tunnel, unpaved and busy-road figures leave that distance out.
 
-plan_route also returns amenities_within_300m, the number of convenience stores, roadside stations (michi-no-eki), drinking water points, toilets and train stations within 300 m of the route, and supply_gaps, the stretches of 30 km or more with no convenience store, roadside station or drinking water within 300 m of the route (the start and the goal also end a stretch), each with from_km, to_km, length_km and its from and to coordinates. The user sees the convenience stores, roadside stations and drinking water along the route on the map, but no warning about supply gaps, so mention a long gap in your reply when it matters for the request. For requests about where to eat, drink or rest (a convenience store on the way, water before the long climb, a station to cut the ride short), find candidates with find_features and route past them. A place within 300 m of the route counts as on the route, so add a via point only when the route does not already pass one. These figures come from OpenStreetMap, which misses some shops and most vending machines, so present a supply gap as what the map data shows, not as certain. Both fields are absent when the server has no data on these places.
+plan_route also returns amenities_within_300m, the number of convenience stores, roadside stations (michi-no-eki), drinking water points, toilets and train stations within 300 m of the route, and supply_gaps, the stretches of 30 km or more with no convenience store, roadside station or drinking water within 300 m of the route (the start and the goal also end a stretch), each with from_km, to_km, length_km and its from and to coordinates. The user sees the same places along the route on the map, but no warning about supply gaps, so mention a long gap in your reply when it matters for the request. For requests about where to eat, drink or rest (a convenience store on the way, water before the long climb, a station to cut the ride short), find candidates with find_features and route past them. A place within 300 m of the route counts as on the route, so add a via point only when the route does not already pass one. These figures come from OpenStreetMap, which misses some shops and most vending machines, so present a supply gap as what the map data shows, not as certain. Both fields are absent when the server has no data on these places.
 
 Use geocode to get coordinates for named places instead of guessing them. find_features lists the mountain passes, named forest roads, or places to stop (convenience stores, roadside stations, drinking water, toilets, train stations) that exist around a point, with coordinates, so use it to find climbs, unpaved roads or stops in an area where you do not already know good candidates. Your own knowledge of the area still tells you which of them make a good ride.
 
