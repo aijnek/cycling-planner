@@ -54,6 +54,14 @@ function normTrack(track) {
   return track;
 }
 
+// ルートの線 [[lat, lon], ...]。計算したルートは取り込んだ軌跡より点が多いことがあるので、上限を広く取る
+function normLine(line) {
+  const ok = Array.isArray(line) && line.length >= 2 && line.length <= 40000 && line.every((c) =>
+    Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[0]) <= 90 && Math.abs(c[1]) <= 180);
+  if (!ok) throw new BadRequest("ルートの線が不正です");
+  return line.map(([lat, lon]) => [lat, lon]);
+}
+
 // ---- 経路計算 (BRouter) ----
 
 const PAVED = new Set(["asphalt", "paved", "concrete", "paving_stones", "sett", "cobblestone", "metal", "wood"]);
@@ -68,6 +76,8 @@ async function askBrouter(points, query) {
   const lonlats = points.map((w) => `${w.lon},${w.lat}`).join("|");
   const r = await fetch(`${BROUTER}?lonlats=${lonlats}&${query}&alternativeidx=0&format=geojson`, {
     signal: AbortSignal.timeout(120_000),
+    // 圧縮された大きな応答 (長いルート) を読むと、Node.jsのfetchが内部エラーでプロセスごと落ちるので、圧縮させない
+    headers: { "Accept-Encoding": "identity" },
   }).catch((e) => {
     if (e.cause?.code === "ECONNREFUSED") {
       throw new Error("BRouterに接続できません。docker compose up -d で起動してください");
@@ -510,6 +520,91 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
   };
 }
 
+// ---- 曲がり角の案内 (FITのコースポイント) ----
+
+// ルートの線に沿って150mおきに点を取り、その点を順に通る経路をBRouterで1回で計算して、BRouterの曲がり角の案内 (voicehints) を得る。
+// 案内は前後の区間をつないだ経路全体で判定されるので、区間ごとに分けずに1回で計算する。点は線分の中点に取り、交差点の点が交わる道に
+// 寄せられないようにする。取り込んだGPXやベースにしたルートは、BRouterで計算した区間を含まないので、どのルートもこの方法で案内を作る
+const CUE_STEP_M = 150, CUE_MAX_POINTS = 1000;
+const CUE_PROFILES = [
+  "profile=cycling&profile:avoid_tunnels=0&profile:traffic_level=0",
+  "profile=shortest", // 自転車で通れない道を含むルート向け
+];
+// BRouterの案内の番号 (VoiceHint) と、返す種類。直進 (1) は道の名前や種類が変わるだけの所にも多く出るので使わない
+const CUE_TYPES = {
+  2: "left", 3: "slight_left", 4: "sharp_left", 5: "right", 6: "slight_right", 7: "sharp_right",
+  8: "keep_left", 9: "keep_right", 10: "u_turn", 11: "u_turn", 15: "u_turn", 13: "roundabout", 14: "roundabout",
+};
+
+// coordsはルートの線 [[lat, lon]]。返すのは {lat, lon, d: スタートからの距離(m), type, exit?: ロータリーの出口の番号} の列
+async function turnCues(coords) {
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + meters(coords[i - 1], coords[i]));
+  const total = cum.at(-1);
+  const step = Math.max(CUE_STEP_M, total / CUE_MAX_POINTS);
+  const pts = [coords[0]];
+  for (let i = 1, from = 0; i < coords.length - 1; i++) {
+    if (cum[i] - cum[from] < step) continue;
+    let k = from + 1; // from番目からi番目までで最も長い線分
+    for (let j = k + 1; j <= i; j++) if (cum[j] - cum[j - 1] > cum[k] - cum[k - 1]) k = j;
+    pts.push([(coords[k - 1][0] + coords[k][0]) / 2, (coords[k - 1][1] + coords[k][1]) / 2]);
+    from = i;
+  }
+  pts.push(coords.at(-1));
+  const lonlats = pts.map(([lat, lon]) => ({ lat: +lat.toFixed(6), lon: +lon.toFixed(6) }));
+  let route;
+  for (const profile of CUE_PROFILES) {
+    route = await askBrouter(lonlats, `${profile}&timode=2`);
+    if (!(route instanceof Error)) break;
+  }
+  if (route instanceof Error) throw new Error("曲がり角の案内を作れませんでした");
+
+  // BRouterの経路の各点を、ルートの線の上の位置 (スタートからの距離) に対応させる。線から8mより離れた点はnull。
+  // 経路は線の上の点を順に通るので、前に対応した位置から先の (step×2+100)m で最も近い位置を探す。後ろへは戻らないので、
+  // 往復するルートで行きと帰りを取り違えず、鋭角に曲がった先の点を曲がる前の道に対応させることもない
+  const bc = route.coords;
+  const bcum = [0];
+  for (let i = 1; i < bc.length; i++) bcum.push(bcum[i - 1] + meters(bc[i - 1], bc[i]));
+  const along = [];
+  let last = 0, seg = 1; // 前に対応した位置と、その位置を含む線分の番号
+  for (const p of bc) {
+    const k = Math.cos(p[0] * RAD);
+    let best = null;
+    for (let j = seg; j < coords.length && cum[j - 1] <= last + step * 2 + 100; j++) {
+      const [a, b] = [coords[j - 1], coords[j]];
+      const [ax, ay, dx, dy] = [(a[1] - p[1]) * k, a[0] - p[0], (b[1] - a[1]) * k, b[0] - a[0]];
+      const t0 = j === seg ? (last - cum[j - 1]) / (cum[j] - cum[j - 1] || 1) : 0; // lastより手前は使わない
+      const t = Math.min(1, Math.max(t0, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+      const off = Math.hypot(ax + t * dx, ay + t * dy) * RAD * 6371000;
+      // 同じ近さなら手前を取る。往復で重なる線の、帰りの側を先に取らないため
+      if (off <= 8 && (!best || off < best.off - 1)) best = { off, j, d: cum[j - 1] + (cum[j] - cum[j - 1]) * t };
+    }
+    along.push(best?.d ?? null);
+    if (best) [last, seg] = [best.d, best.j];
+  }
+  // BRouterの経路が、i番目の点の前後80mでルートの線と同じ所を同じ距離だけ進んでいるか。そうでない所は、点が隣の道に寄せられて
+  // 往復したり別の道を通ったりした所なので、そこの案内は使わない
+  const follows = (i) => {
+    if (along[i] === null) return false;
+    for (let j = i - 1; j >= 0 && (j === i - 1 || bcum[i] - bcum[j] <= 80); j--) if (!same(i, j)) return false;
+    for (let j = i + 1; j < bc.length && (j === i + 1 || bcum[j] - bcum[i] <= 80); j++) if (!same(i, j)) return false;
+    return true;
+  };
+  const same = (i, j) => {
+    const m = Math.abs(bcum[j] - bcum[i]);
+    return along[j] !== null && Math.abs(Math.abs(along[j] - along[i]) - m) <= 10 + m * 0.2;
+  };
+
+  const cues = [];
+  for (const [i, cmd, exit] of route.props.voicehints ?? []) {
+    const type = CUE_TYPES[cmd];
+    // スタートとゴールの間近の案内は、道路への寄せ方で出るだけなので使わない
+    if (!type || !follows(i) || along[i] < 20 || along[i] > total - 20) continue;
+    cues.push({ lat: bc[i][0], lon: bc[i][1], d: Math.round(along[i]), type, ...(type === "roundabout" && exit > 0 && { exit }) });
+  }
+  return cues;
+}
+
 // ---- Claudeによるルート調整 ----
 
 const SYSTEM = `You are the route-planning assistant inside a cycling route planner web app. The user sees a map with their route. You change the route by calling plan_route: every successful call immediately replaces the route on their map, so the last one is what they are left with. If you never call plan_route the map stays as it is, which is right for questions that need no change.
@@ -768,11 +863,11 @@ function apiErrorMessage(e) {
 
 // ---- HTTP ----
 
-async function readJson(req) {
+async function readJson(req, max = 1_000_000) {
   let size = 0;
   const chunks = [];
   for await (const c of req) {
-    if ((size += c.length) > 1_000_000) throw new BadRequest("リクエストが大きすぎます");
+    if ((size += c.length) > max) throw new BadRequest("リクエストが大きすぎます");
     chunks.push(c);
   }
   try {
@@ -794,12 +889,17 @@ const server = http.createServer(async (req, res) => {
     } else if (req.method === "GET" && req.url.split("?")[0] === "/flyover") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(await readFile(new URL("./flyover.html", import.meta.url)));
+    } else if (req.method === "GET" && req.url === "/fit.js") {
+      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+      res.end(await readFile(new URL("./fit.js", import.meta.url)));
     } else if (req.method === "GET" && req.url === "/flyover/sample.json") {
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
       res.end(await readFile(new URL("./flyover/sample.json", import.meta.url)));
     } else if (req.method === "POST" && req.url === "/api/route") {
       const body = await readJson(req);
       json(200, await planRoute(normPoints(body.waypoints, 2, 40), normPrefs(body.prefs), normPoints(body.nogos ?? [], 0, 20), normTrack(body.track), body.reversed === true));
+    } else if (req.method === "POST" && req.url === "/api/cues") {
+      json(200, { cues: await turnCues(normLine((await readJson(req, 2_000_000)).coords)) });
     } else if (req.method === "POST" && req.url === "/api/geocode") {
       const { query } = await readJson(req);
       if (typeof query !== "string" || !query.trim() || query.length > 200) throw new BadRequest("検索語が不正です");

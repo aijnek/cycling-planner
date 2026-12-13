@@ -87,7 +87,22 @@
   /* ルートを消すボタンは、押し間違えないように右端へ離し、赤で見分けられるようにする */
   #clear { margin-left: auto; color: #b42318; border-color: #f1b5ae; }
   #clear:hover { background: #fef3f2; }
-  #send:hover:not(:disabled) { background: #3d31c4; }
+  #send:hover:not(:disabled), button.primary:hover { background: #3d31c4; }
+  button.primary { background: var(--route); color: #fff; border-color: var(--route); }
+  /* 書き出しの形式を選ぶ画面 */
+  #exportdlg { width: min(420px, calc(100vw - 32px)); padding: 16px 18px; border: 0; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.3); color: var(--ink); }
+  #exportdlg::backdrop { background: rgba(29,36,51,.35); }
+  #exportdlg h2 { font-size: 15px; color: var(--ink); margin: 0 0 12px; }
+  #exportdlg .field { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+  #exportdlg .field input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 14px; color: var(--ink); }
+  #exportdlg fieldset { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
+  #exportdlg legend { font-size: 12.5px; color: var(--muted); padding: 0; margin-bottom: 4px; }
+  .format { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  .format:has(input:checked) { border-color: var(--route); background: #4c3fe00d; }
+  .format input { margin: 3px 0 0; accent-color: var(--route); }
+  .format span { font-size: 12.5px; color: var(--muted); }
+  .format b { display: block; font-size: 14px; color: var(--ink); }
+  #exportdlg .buttons { justify-content: flex-end; gap: 8px; }
   :focus-visible { outline: 2px solid var(--route); outline-offset: 1px; }
   #map { grid-area: 1 / 2; min-height: 0; }
   .route-hit { cursor: grab; }
@@ -160,8 +175,8 @@
       <button id="clear">クリア</button>
     </div>
     <div class="row" style="gap: 6px">
-      <button id="base" disabled title="いまのルートを基準にして、以後は動かした場所の前後だけを計算し直します">ベースとして保存</button>
-      <button id="gpx" disabled>GPXを保存</button>
+      <button id="base" disabled title="いまのルートを基準にして、以後は動かした場所の前後だけを計算し直します">ベースとして設定</button>
+      <button id="export" disabled aria-haspopup="dialog">書き出し</button>
     </div>
   </div>
   <div id="chat">
@@ -201,6 +216,26 @@
     <span id="profile-tip"></span>
   </div>
 </section>
+
+<dialog id="exportdlg" aria-labelledby="exporttitle">
+  <form id="exportform" method="dialog">
+    <h2 id="exporttitle">ルートを書き出す</h2>
+    <label class="field">ルート名
+      <input id="exportname" type="text" maxlength="80" autocomplete="off">
+    </label>
+    <fieldset>
+      <legend>形式</legend>
+      <label class="format"><input type="radio" name="format" value="gpx">
+        <span><b>GPX</b>多くの地図アプリやサービスで読み込めます。このアプリで取り込むと経由地と地点の名前も戻ります</span></label>
+      <label class="format"><input type="radio" name="format" value="fit">
+        <span><b>FIT</b>Garminなどのサイクルコンピューター向けです。曲がり角ごとの案内が入ります</span></label>
+    </fieldset>
+    <div class="row buttons">
+      <button type="button" id="exportcancel">キャンセル</button>
+      <button id="exportok" class="primary">書き出す</button>
+    </div>
+  </form>
+</dialog>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -274,7 +309,7 @@ let nogos = [];       // 通行禁止エリアの中心 {lat, lon}。半径はNO
 const NOGO_RADIUS_M = 50, NOGO_MAX = 20; // server.jsと同じ値
 const NOGO_NOTE = "通行禁止を避ける経路が見つからないため、通行禁止を無視して計算しました。";
 let route = null;     // {coords: [[lat, lon, ele]], stats, wpIndex?, waypoints?}
-let routeName = "";   // GPXのルート名。取り込んだGPXの名前か、前に保存したときの名前。空なら日付と距離から付ける
+let routeName = "";   // ルート名。取り込んだGPXの名前か、前に書き出したときの名前。空なら日付と距離から付ける
 const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
 let history = [];     // AIとの会話 {role, content}
 let busy = false, routeSeq = 0;
@@ -522,7 +557,7 @@ function drawSide() {
   $("s-tun").textContent = s ? (s.tunnels.length ? `${s.tunnels.length}か所 ${fmt(s.tunnel_m)} m` : "なし") : "-";
   $("s-unp").textContent = s ? `${s.unpaved_km} km` : "-";
   $("s-busy").textContent = s ? `${s.busy_road_km} km` : "-";
-  $("gpx").disabled = !route;
+  $("export").disabled = !route;
   $("view3d").classList.toggle("leaflet-disabled", !route || routePending);
   $("view3d").setAttribute("aria-disabled", String(!route || routePending));
   // AIは送った時点の軌跡をもとにルートを返すので、応答を待つ間は軌跡を差し替えない
@@ -939,7 +974,7 @@ $("search").onsubmit = async (e) => {
 
 const VAGUE_NAME = /^(s|g|start|begin|finish|end|goal|スタート|ゴール)$/i; // 場所が分からないので使わない名前
 
-const OWN_DEFAULT_NAME = /^Route \d{4}-\d{2}-\d{2} [\d.]+km$/; // 名前を付けずに保存したときの名前。日付と距離が古くなるので引き継がない
+const OWN_DEFAULT_NAME = /^Route \d{4}-\d{2}-\d{2} [\d.]+km$/; // 名前を付けずに書き出したときの名前。日付と距離が古くなるので引き継がない
 
 // GPXから座標を取り出す。トラックがなければルート (rte) を使う
 function readGpx(text) {
@@ -964,7 +999,7 @@ function readGpx(text) {
   const els = doc.getElementsByTagNameNS("*", trk.length ? "trkpt" : "rtept");
   const all = [...doc.getElementsByTagNameNS("*", "wpt")].map((el) => ({ lat: +el.getAttribute("lat"), lon: +el.getAttribute("lon"), name: nameOf(el), raw: childText(el, "name"), type: childText(el, "type") }))
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
-  // このアプリで保存したGPXは、typeでどの地点かが分かる
+  // このアプリで書き出したGPXは、typeでどの地点かが分かる
   const own = doc.documentElement.getAttribute("creator") === "cycling-planner" ? all.filter((p) => /^(start|via|goal)$/.test(p.type)) : [];
   const wpts = all.filter((p) => p.name && !own.includes(p));
   const endName = (el, at) => nameOf(el) ??
@@ -1064,14 +1099,15 @@ $("gpxfile").onchange = async (e) => {
   e.target.value = ""; // 同じファイルをもう一度選べるようにする
 };
 
-// 地点を、最も近い線の上の位置にして順に返す。GPXの保存とベースとしての保存に使う。
+// 地点を、最も近い線の上の位置にして順に返す。iはroute.coordsの番号。書き出しとベースとしての設定に使う。
 // どちらも全体が元のルートになり、元のルートとの接続点は役目を終えるので含めない
 function pointsOnRoute() {
   let from = 0;
   return entries().map(({ p, cls }, i) => {
     if (cls === "via") from = route.wpIndex?.[i] ?? nearestIndex(p, from);
-    const [lat, lon] = cls === "start" ? route.coords[0] : cls === "goal" ? route.coords.at(-1) : route.coords[from];
-    return { lat, lon, cls, ...(p.name && { name: p.name }) };
+    const at = cls === "start" ? 0 : cls === "goal" ? route.coords.length - 1 : from;
+    const [lat, lon] = route.coords[at];
+    return { lat, lon, i: at, cls, ...(p.name && { name: p.name }) };
   }).filter((p) => p.name !== JOINT_NAME);
 }
 
@@ -1079,26 +1115,56 @@ function pointsOnRoute() {
 $("base").onclick = () => {
   const pts = pointsOnRoute();
   checkpoint();
-  nogos = []; // 線を元の道から外す役目を終えているので消す。GPXにも保存されない
+  nogos = []; // 線を元の道から外す役目を終えているので消す。書き出すGPXにも入らない
   loadTrack({
     pts: route.coords,
     endNames: [pts[0].name, pts.at(-1).name],
     vias: pts.slice(1, -1),
-  }, "ベースとして保存しました");
+  }, "ベースとして設定しました");
 };
 
-$("gpx").onclick = () => {
+// ---- 書き出し ----
+
+const EXPORT_FORMAT_KEY = "cycling-planner-export-format";
+
+// 書き出す画面を開く。形式は前回選んだものを選んでおく
+$("export").onclick = () => {
+  $("exportname").value = routeName || defaultRouteName();
+  let format = "gpx";
+  try { format = localStorage.getItem(EXPORT_FORMAT_KEY) === "fit" ? "fit" : "gpx"; } catch {}
+  $("exportform").format.value = format;
+  $("exportdlg").showModal();
+  $("exportname").select();
+};
+$("exportcancel").onclick = () => $("exportdlg").close();
+
+$("exportform").onsubmit = (e) => {
+  e.preventDefault();
+  const format = e.target.format.value;
+  $("exportdlg").close();
+  try { localStorage.setItem(EXPORT_FORMAT_KEY, format); } catch {}
   const fallback = defaultRouteName();
-  const answer = prompt("保存するGPXの名前", routeName || fallback);
-  if (answer === null) return; // キャンセルしたら保存しない
-  const name = answer.trim().slice(0, 80) || fallback;
+  const name = $("exportname").value.trim().slice(0, 80) || fallback;
   // 日付と距離から付けた名前は古くなるので覚えない
   const kept = name === fallback ? "" : name;
-  // 保存のあとで変更を元に戻しても付けた名前が残るように、いまのルートの履歴 (同じ取り込みで同じ名前の間) も書き換える
+  // 書き出しのあとで変更を元に戻しても付けた名前が残るように、いまのルートの履歴 (同じ取り込みで同じ名前の間) も書き換える
   for (const stack of [undoStack, redoStack]) {
     for (let i = stack.length - 1; i >= 0 && stack[i].track === track && stack[i].routeName === routeName; i--) stack[i].routeName = kept;
   }
   routeName = kept;
+  if (format === "fit") exportFit(name);
+  else exportGpx(name);
+};
+
+function download(name, ext, type, data) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.download = `${name.replace(/[ \\/:*?"<>|]/g, "_")}.${ext}`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function exportGpx(name) {
   const pts = route.coords
     .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
     .join("\n");
@@ -1117,12 +1183,44 @@ ${pts}
 </trkseg></trk>
 </gpx>
 `;
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml" }));
-  a.download = `${name.replace(/[ \\/:*?"<>|]/g, "_")}.gpx`;
-  a.click();
-  URL.revokeObjectURL(a.href);
-};
+  download(name, "gpx", "application/gpx+xml", gpx);
+}
+
+let exportSeq = 0; // 書き出しを続けて押したとき、前の書き出しの結果で表示を上書きしないため
+
+// FITのコースとして書き出す。曲がり角の案内をサーバーで作り、名前のある経由地と一緒にコースポイントとして入れる
+async function exportFit(name) {
+  const coords = route.coords;
+  const seq = ++exportSeq;
+  setStatus("曲がり角の案内を作成中");
+  $("status").classList.add("busy");
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + map.distance(coords[i - 1], coords[i]));
+  const points = pointsOnRoute()
+    .filter((p) => p.cls === "via" && p.name)
+    .map(({ lat, lon, i, name }) => ({ lat, lon, d: cum[i], kind: "point", name }));
+  let note = "";
+  try {
+    const [{ encodeCourse }, r] = await Promise.all([
+      import("/fit.js"),
+      fetch("/api/cues", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ coords: coords.map(([lat, lon]) => [lat, lon]) }),
+      }),
+    ]);
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      for (const c of j.cues) points.push({ lat: c.lat, lon: c.lon, d: c.d, kind: c.type, ...(c.exit && { name: `ロータリー${c.exit}番目` }) });
+    } else {
+      note = "曲がり角の案内を作れなかったため、案内なしで書き出しました";
+    }
+    download(name, "fit", "application/vnd.ant.fit", encodeCourse({ name, coords, points }));
+  } catch (err) {
+    note = `FITを書き出せませんでした: ${err.message}`;
+  }
+  if (seq === exportSeq) setStatus(note, Boolean(note));
+}
 
 // ---- AIへの依頼 ----
 
