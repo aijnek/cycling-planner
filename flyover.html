@@ -480,7 +480,8 @@ const map = new maplibregl.Map({
       { id: "route", type: "line", source: "route", filter: ["!", ["get", "dashed"]], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 4 } },
       // トンネル。破線の長さは線の幅に対する比で、メイン画面の 8px 6px に合わせる
       { id: "route-dashed", type: "line", source: "route", filter: ["get", "dashed"], paint: { "line-color": ["get", "color"], "line-width": 4, "line-dasharray": [2, 1.5] } },
-      { id: "rider", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": "#4c3fe0", "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } },
+      // 自転車の位置。一般道の線と同じ紫だと紛れるので、メイン画面で標高プロファイルの位置を示す丸印と同じ色にする
+      { id: "rider", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": "#1d2433", "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } },
       {
         id: "labels", type: "symbol", source: "gsivt", "source-layer": "Anno", filter: labelFilter(labelArea(0)),
         layout: {
