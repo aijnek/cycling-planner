@@ -22,6 +22,7 @@
 - ルート名を付ける。ルート名はGPXの中とファイル名に入り、GPXを取り込むと元のルート名が入る
 - 「書き出し」でルート名と形式を選び、GPXかFITのファイルにする。形式は前回選んだものが選ばれている
 - FITはGarminなどのサイクルコンピューター向けのコースで、曲がり角ごとの案内（左折、やや右など）と名前のある経由地をコースポイントとして入れる。曲がり角はBRouterの案内（voicehints）から求めるので、取り込んだGPXにも付く
+- 地図右上の「立体表示」で、メイン画面の地図を地形の起伏が付いた斜めの視点に切り替え、峠や谷筋、尾根の位置を見ながらルートを確かめる。ルート、地点、通らない場所、進行方向の矢印、補給・休憩地点を表示し、標高プロファイルや上り区間の一覧との連動も同じように使える。地図の上で地点や線を動かす編集は、立体表示を切って行う
 - 地図右上の「3Dで見る」で、3D地形と航空写真の上をルートに沿って進む映像（3D走行イメージ）を新しいタブで見る。この先3kmのルートから700m以内にある地名、川、駅、道の駅などの名前を地図に出す。ルートから2.5km以内の山、湖、峠、ダムは、画面の外（上の方向）や山の陰にあっても名前を重ねて出す。速さ、視点の高さ、起伏の強調を変えられ、標高プロファイルをクリックするとその位置へ移る
 
 歩道・登山道・階段は通りません。交通量の少ない道の優先とトンネル回避は既定で有効で、AIへの依頼で変えられます。
@@ -73,7 +74,9 @@ npm start
 | ファイル | 役割 |
 |---|---|
 | `index.html` | 画面（Leaflet） |
+| `map3d.js` | メイン画面の立体表示（MapLibre GL JS）。最初に切り替えたときに読み込む |
 | `flyover.html`, `flyover/` | 3D走行イメージの画面（MapLibre GL JS）と、ルートがないときに出すサンプル（林道鋸山線） |
+| `terrain.js` | 国土地理院の標高タイルを3D地形として読む処理（立体表示と3D走行イメージで共通） |
 | `server.js` | APIサーバー。経路計算の中継、曲がり角の案内の作成、場所の検索、Claudeとのやり取り |
 | `fit.js` | FITのコースファイルを作る（ブラウザで書き出しに使う） |
 | `grade.js` | 勾配と上り区間を求める（画面の標高プロファイルとAIへの集計で共通） |
@@ -93,7 +96,7 @@ npm start
 - 地図と経路のデータ: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors（ODbL）
 - 経路計算: [BRouter](https://github.com/abrensch/brouter)。`profile.brf` は同梱の `trekking.brf` を元にしています
 - 航空写真、標高タイル、住所検索: 国土地理院
-- 3D走行イメージの表示: [MapLibre GL JS](https://maplibre.org/)、[PMTiles](https://github.com/protomaps/PMTiles)
+- 立体表示と3D走行イメージの表示: [MapLibre GL JS](https://maplibre.org/)、[PMTiles](https://github.com/protomaps/PMTiles)
 - 3D走行イメージの地名: 国土地理院最適化ベクトルタイル
 - 場所の検索: Nominatim
 - OpenStreetMapの抽出データ: [Geofabrik](https://download.geofabrik.de/)

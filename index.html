@@ -38,7 +38,7 @@
   .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
   .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: var(--route); } .pt.pin { background: #1d2433; border-radius: 7px; } .pt.nogo { position: relative; background: #fff; color: #cf222e; border-color: #cf222e; font-size: 15px; }
-  .leaflet-marker-icon .pt.nogo { transform: scale(.75); } /* 重なった経由地のマーカーを隠さない大きさにする */
+  .leaflet-marker-icon .pt.nogo, .maplibregl-marker .pt.nogo { transform: scale(.75); } /* 重なった経由地のマーカーを隠さない大きさにする */
   .pt.nogo b { position: absolute; left: 70%; bottom: 70%; padding: 0 6px; border-radius: 10px; background: #cf222e; color: #fff; font-size: 16px; line-height: 20px; box-shadow: 0 0 0 2px #fff; } /* 一覧の「通らない場所N」と同じ番号 */
   button, select, textarea { font: inherit; color: inherit; }
   button { border: 1px solid var(--border-strong); background: var(--surface); border-radius: var(--radius-sm); padding: 5px 10px; cursor: pointer; transition: var(--transition-colors); }
@@ -83,7 +83,7 @@
   #profile-tip:empty { display: none; }
   /* ルート沿いの補給・休憩地点。地図の印と標高プロファイルの目盛りに同じ色を使う */
   .poi { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 12px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.45); }
-  #map.far .poi { transform: scale(.6); font-size: 0; } /* 広い範囲を見ている間は文字のない丸にする */
+  #map.far .poi, #map3d.far .poi { transform: scale(.6); font-size: 0; } /* 広い範囲を見ている間は文字のない丸にする */
   .poi.small { font-size: 10px; } /* 2文字の印 (WC) */
   /* 計算中やエラーの表示は地図の上端中央に重ねる。地図の操作ボタン (z-index 1000) より手前に置く */
   #status { grid-area: 1 / 2; place-self: start center; z-index: 1001; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 260px); margin: 10px 0 0; padding: 3px 10px; border-radius: var(--radius-pill); background: #fffffff0; box-shadow: var(--shadow-md); color: var(--muted); font-size: 12.5px; pointer-events: none; }
@@ -134,6 +134,13 @@
   #exportdlg .buttons { justify-content: flex-end; gap: 8px; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
   #map { grid-area: 1 / 2; min-height: 0; }
+  /* 立体表示の地図 (map3d.js)。Leafletの地図と同じ場所に重ね、Leafletの地図 (z-index 400) より手前、右側と下の操作ボタン (z-index 1000) より奥に置く。
+     左上のズームなどのボタンは立体表示の地図のものに替える */
+  #map3d { grid-area: 1 / 2; min-height: 0; z-index: 500; font-family: var(--font-body); }
+  body.in3d #map .leaflet-top.leaflet-left { display: none; }
+  #map3d .maplibregl-ctrl-group { border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); overflow: hidden; }
+  #map3d .maplibregl-ctrl-group button { color: var(--text-body); }
+  #map3d .maplibregl-popup-content { padding: 8px 10px; border-radius: 12px; box-shadow: 0 3px 14px rgba(0,0,0,.4); }
   .leaflet-container { font-family: var(--font-body); }
   /* 地図の操作ボタンもほかのボタンと同じ線と角の丸みにする */
   .leaflet-container .leaflet-bar, .leaflet-container .leaflet-control-layers { border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); overflow: hidden; }
@@ -147,8 +154,10 @@
   .pt.slot.start { border-color: #1a7f37; color: #1a7f37; } .pt.slot.goal { border-color: #cf222e; color: #cf222e; }
   .pick .leaflet-popup-content { margin: 8px 10px; }
   #fit svg { vertical-align: middle; }
-  #view3d { width: auto; padding: 0 10px; font-size: 13px; font-weight: 500; white-space: nowrap; }
-  /* 地図の右側の枠 (地図と航空写真の切り替え、3Dで見る、道路の種類の凡例) は幅をそろえ、右端の位置を合わせる */
+  #toggle3d, #view3d { width: auto; padding: 0 10px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+  #toggle3d[aria-pressed=true] { background: var(--primary); color: var(--on-primary); }
+  #toggle3d[aria-busy=true] { cursor: progress; opacity: .6; }
+  /* 地図の右側の枠 (地図と航空写真の切り替え、立体表示と3Dで見る、道路の種類の凡例) は幅をそろえ、右端の位置を合わせる */
   .leaflet-control-layers, .leaflet-control:has(> #view3d), .roadlegend { width: 100px; }
   .menu { display: grid; gap: 4px; }
   .menu button { text-align: left; }
@@ -161,7 +170,7 @@
   /* 狭い画面では地図の下を地点・ルート情報・AIのタブで切り替え、選んだ1つに残りの高さを全部使う */
   @media (max-width: 760px) {
     body { grid-template-columns: 1fr; grid-template-rows: min(var(--map, 42%), 70%) auto minmax(0, 1fr); }
-    #map { grid-area: 1 / 1; }
+    #map, #map3d { grid-area: 1 / 1; }
     #tabs { grid-area: 2 / 1; display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--canvas); }
     #tabs button { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; padding: 8px 0; background: none; color: var(--muted); }
     #tabs button[aria-selected=true] { color: var(--text-strong); border-bottom-color: var(--primary); font-weight: 500; }
@@ -228,6 +237,7 @@
   <div id="wsplit" class="split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="サイドパネルの幅"></div>
 </aside>
 <div id="map"></div>
+<div id="map3d" hidden></div>
 <p id="status" role="status"></p>
 <div id="tabs" role="tablist">
   <button role="tab" data-tab="points" aria-controls="top" aria-selected="true">地点</button>
@@ -325,7 +335,7 @@ const markers = L.layerGroup().addTo(map);
 let endMarkers = []; // 表示中のスタートとゴールのマーカー
 
 // ルート全体が収まる位置とズームにする。ボタンはズームボタンのすぐ下に置く
-const fitRoute = () => map.fitBounds(route.coords.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+const fitRoute = () => fitTo(route.coords);
 const fitControl = L.control({ position: "topleft" });
 fitControl.onAdd = () => {
   const el = L.DomUtil.create("div", "leaflet-bar");
@@ -336,13 +346,16 @@ fitControl.onAdd = () => {
 };
 fitControl.addTo(map);
 
-// 3D走行イメージ (flyover.html) を新しいタブで開く。ルートはlocalStorageで渡す。地図と航空写真の切り替えの下に置く
+// 立体表示の切り替えと、3D走行イメージ (flyover.html) を新しいタブで開くボタン。地図と航空写真の切り替えの下に置く。
+// 3D走行イメージにはルートをlocalStorageで渡す
 const view3dControl = L.control({ position: "topright" });
 view3dControl.onAdd = () => {
   const el = L.DomUtil.create("div", "leaflet-bar");
-  el.innerHTML = '<a id="view3d" href="#" role="button" class="leaflet-disabled" aria-disabled="true" title="ルートに沿って3D地形の上を進む映像を新しいタブで開きます">3Dで見る</a>';
+  el.innerHTML = '<a id="toggle3d" href="#" role="button" aria-pressed="false" title="地形を立体的に表示します。地図の上での編集は、立体表示を切ってから行います">立体表示</a>'
+    + '<a id="view3d" href="#" role="button" class="leaflet-disabled" aria-disabled="true" title="ルートに沿って3D地形の上を進む映像を新しいタブで開きます">3Dで見る</a>';
   L.DomEvent.disableClickPropagation(el);
-  el.firstChild.onclick = (e) => {
+  el.firstChild.onclick = (e) => { e.preventDefault(); toggle3d(); };
+  el.lastChild.onclick = (e) => {
     e.preventDefault();
     if (!route || routePending) return;
     try {
@@ -355,6 +368,81 @@ view3dControl.onAdd = () => {
   return el;
 };
 view3dControl.addTo(map);
+
+// ---- 立体表示 ----
+
+// 立体表示は確認用で、表示だけをする。地点やルートの線を動かす操作は2Dの地図で行う。
+// 立体表示の地図 (map3d.js) とMapLibreは、最初に切り替えたときに読み込む
+let three = null;  // 立体表示の地図 (map3d.jsのcreateMap3dの結果)
+let in3d = false;  // 立体表示にしている間はtrue
+const LEAFLET_CREDIT = map.attributionControl.options.prefix;
+const TERRAIN_CREDIT = photo.options.attribution; // 地形は国土地理院の標高タイル。航空写真と同じ表記にして、出典の欄に重ねて出さない
+
+async function toggle3d() {
+  const button = $("toggle3d");
+  if (button.getAttribute("aria-busy")) return;
+  const c = map.getCenter();
+  if (!three) {
+    button.setAttribute("aria-busy", "true");
+    try {
+      const { createMap3d } = await import("/map3d.js");
+      $("map3d").hidden = false; // 地図は大きさのある要素に作る
+      three = createMap3d($("map3d"), {
+        center: [c.lat, c.lng], zoom: map.getZoom(), photo: map.hasLayer(photo), nogoRadius: NOGO_RADIUS_M,
+        onHover: (p) => { if (prof) showAt(p ? nearestIndex(p, 0, prof.pts) : undefined); },
+        onFit: () => { if (route) fitRoute(); },
+      });
+    } catch (e) {
+      console.error(e);
+      $("map3d").hidden = true;
+      return setStatus("立体表示を読み込めませんでした", true);
+    } finally {
+      button.removeAttribute("aria-busy");
+    }
+  }
+  // 切り替える前の地図に出していた丸印、区間の線、メニューを消す。拡大する前の表示は切り替えたら使えないので忘れる
+  showAt();
+  showParts();
+  zoomed = null;
+  map.closePopup();
+  three.closePopup();
+  in3d = !in3d;
+  if (in3d) {
+    $("map3d").hidden = false;
+    three.enter([c.lat, c.lng], map.getZoom());
+    map.attributionControl.setPrefix('<a href="https://maplibre.org/">MapLibre</a>').addAttribution(TERRAIN_CREDIT);
+  } else {
+    // 立体表示で動かした中心と縮尺を2Dの地図に引き継ぐ
+    const v = three.view();
+    map.setView(v.center, Math.round(v.zoom), { animate: false });
+    $("map3d").hidden = true;
+    map.attributionControl.setPrefix(LEAFLET_CREDIT).removeAttribution(TERRAIN_CREDIT);
+  }
+  document.body.classList.toggle("in3d", in3d);
+  button.setAttribute("aria-pressed", String(in3d));
+  draw();
+}
+map.on("baselayerchange", (e) => three?.setPhoto(e.layer === photo));
+
+// 立体表示の地図に、いまのルートと地点を表示する
+function draw3d() {
+  if (!in3d) return;
+  three.show({ route, pending: routePending, points: entries().map((e) => ({ ...e.p, label: e.label, cls: e.cls })), nogos, pins, pois: route?.pois ?? [] });
+}
+
+// 点の列 [[lat, lon]] が収まるように、表示中の地図 (立体表示の間は立体表示の地図) を動かす。maxZoomを渡すと、その縮尺までしか拡大しない
+function fitTo(coords, padding = 30, maxZoom) {
+  const ll = coords.map(([lat, lon]) => [lat, lon]);
+  if (in3d) three.fit(ll, padding, maxZoom);
+  else map.fitBounds(ll, { padding: [padding, padding], maxZoom });
+}
+
+// 表示中の地図を、いまの表示に戻す関数を返す
+function keepView() {
+  if (in3d) return three.keepView();
+  const center = map.getCenter(), zoom = map.getZoom();
+  return () => map.setView(center, zoom);
+}
 
 // 地点は {lat, lon, name?, at?, out?}。地図とAIの両方で S / 1, 2, ... / G / A, B, ... のラベルで呼ぶ
 let start = null, goal = null, vias = [];
@@ -374,7 +462,7 @@ let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
 let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m), grid, max, climbs, bands} (route-view.jsのprofileOfの結果)
 let profRoute = null;     // profを求めたルート
-let zoomed = null;        // クリックで拡大した区間 {key: partsOfのkey, center, zoom: 拡大する前の地図の中心と縮尺}
+let zoomed = null;        // クリックで拡大した区間 {key: partsOfのkey, back: 拡大する前の表示に戻す関数}
 let zoomedFor = null;     // 拡大したときのルート。ルートが変わったら拡大前の表示を忘れる
 let view = null;          // route-view.js (線の色と標高プロファイル)。読み込めたら描き直す
 import("/route-view.js").then((m) => { view = m; $("legend").innerHTML = m.GRADE_LEGEND; draw(); });
@@ -512,6 +600,7 @@ function draw() {
   });
   drawPois();
   drawSide();
+  draw3d();
 }
 
 // 周回ルートなどでスタートとゴールが重なって見えるときは、SとGを左右に並べて両方が見えるようにする
@@ -700,11 +789,13 @@ function showAt(i, dot = true) {
   const on = prof && i != null;
   $("profile-cursor").style.display = on ? "" : "none";
   $("profile-tip").textContent = on ? `${(prof.xs[i] / 1000).toFixed(1)} km地点 / 標高 ${fmt(Math.round(prof.pts[i][2]))} m / 勾配 ${Math.round(view.gradeAt(prof.grid, prof.xs[i])) || 0}%` : "";
-  if (!on) return hoverDot.remove();
+  if (!on) return in3d ? three.setCursor(null) : hoverDot.remove();
   const x = (prof.xs[i] / prof.xs.at(-1)) * 600;
   $("profile-cursor").setAttribute("x1", x);
   $("profile-cursor").setAttribute("x2", x);
-  if (dot) hoverDot.setLatLng(prof.pts[i]).addTo(map);
+  if (!dot) return;
+  if (in3d) three.setCursor(prof.pts[i]);
+  else hoverDot.setLatLng(prof.pts[i]).addTo(map);
 }
 
 $("profile").addEventListener("pointermove", (e) => {
@@ -737,9 +828,6 @@ function climbPoints(c) {
   };
   return [at(c.from), ...pts.filter((_, i) => xs[i] > c.from && xs[i] < c.to).map(([lat, lon]) => [lat, lon]), at(c.to)];
 }
-
-// 選んだ区間が入るように地図を動かす。短い区間で拡大しすぎてルートのどこか分からなくならないよう、周りの道が見える縮尺までにとどめる
-const SEL_FIT = { padding: [40, 40], maxZoom: 14 };
 
 // ---- 区間を示す、区間に拡大する ----
 
@@ -775,6 +863,7 @@ function showParts(key) {
     for (const [k, v] of [["x", X(c.from)], ["width", Math.max(1, X(c.to) - X(c.from))], ["y", 0], ["height", 100]]) r.setAttribute(k, v);
     return r;
   }));
+  if (in3d) return three.setHighlight(lines);
   if (!lines.length) return hoverLine.remove();
   hoverLine.setLatLngs(lines).addTo(map).bringToBack();
 }
@@ -783,12 +872,13 @@ function showParts(key) {
 // 別の区間に移ったときは最初に拡大する前の表示を覚えておく
 function zoomParts(key) {
   if (zoomed?.key === key) {
-    map.setView(zoomed.center, zoomed.zoom);
+    zoomed.back();
     zoomed = null;
     return;
   }
-  zoomed = { key, center: zoomed?.center ?? map.getCenter(), zoom: zoomed?.zoom ?? map.getZoom() };
-  map.fitBounds(partsOf(key).lines.flat(), SEL_FIT);
+  zoomed = { key, back: zoomed?.back ?? keepView() };
+  // 短い区間で拡大しすぎてルートのどこか分からなくならないよう、周りの道が見える縮尺までにとどめる
+  fitTo(partsOf(key).lines.flat(), 40, 14);
 }
 
 // elにカーソルを載せたらkeyの区間を示し、クリックで拡大と元の表示を切り替える。
@@ -1064,7 +1154,7 @@ function pointActions(latlng, name) {
     }]);
   }
   // 使い道を選んだら検索は終わりなので、候補の一覧と地図のメニューを消す
-  return actions.map(([cls, label, title, fn]) => [cls, label, title, () => { $("results").replaceChildren(); map.closePopup(); fn(); }]);
+  return actions.map(([cls, label, title, fn]) => [cls, label, title, () => { $("results").replaceChildren(); map.closePopup(); three?.closePopup(); fn(); }]);
 }
 
 // 使い道を、地図のマーカーと同じ形のボタンで並べる
@@ -1084,9 +1174,11 @@ function palette(actions) {
   return el;
 }
 
-// 地図のクリックと検索結果の両方から開く、地点の使い道を選ぶメニュー
+// 地図のクリックと検索結果の両方から開く、地点の使い道を選ぶメニュー。立体表示の間は検索結果からだけ開く
 function openMenu(latlng, name) {
-  L.popup({ closeButton: false, className: "pick" }).setLatLng(latlng).setContent(palette(pointActions(latlng, name))).openOn(map);
+  const content = palette(pointActions(latlng, name));
+  if (in3d) three.openPopup([latlng.lat, latlng.lng], content);
+  else L.popup({ closeButton: false, className: "pick" }).setLatLng(latlng).setContent(content).openOn(map);
 }
 
 // スタートかゴールがまだ無い間は、次に置く地点のマーカーをカーソルに付けて見せる。atを省くと消す
@@ -1173,7 +1265,8 @@ $("search").onsubmit = async (e) => {
     if (!j.results.length) return note("見つかりませんでした。");
     const show = (res, open = true) => {
       const at = L.latLng(res.lat, res.lon);
-      map.setView(at, Math.max(map.getZoom(), 14));
+      if (in3d) three.moveTo([res.lat, res.lon], 14);
+      else map.setView(at, Math.max(map.getZoom(), 14));
       if (open) openMenu(at, res.name.split(",")[0]);
     };
     $("results").replaceChildren(...j.results.map((res) => {
@@ -1314,7 +1407,7 @@ $("gpxfile").onchange = async (e) => {
     const gpx = readGpx(await file.text());
     checkpoint();
     routeName = gpx.name;
-    map.fitBounds(gpx.pts.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+    fitTo(gpx.pts);
     loadTrack(gpx);
   } catch (err) {
     setStatus(err.message, true);
