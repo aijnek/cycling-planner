@@ -608,13 +608,19 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ルートの計算中とAIの調整中は、地図とサイドパネルの地点・操作のボタンを使えないようにする。
+// 周回ルートの候補を選んでいる間も、サイドパネルでルートを変える操作を使えないようにする。
 // 計算が終わる前に地点を足したり動かしたりすると、計算が重なって遅くなり、AIの調整中の変更はAIのルートで消えるため。
 // 元に戻すだけは残し、時間のかかる計算を取りやめられるようにする (AIの調整中は元に戻せない)
 let lockedFocus = null; // 使えなくしたときにフォーカスがあった要素
 function lockUi() {
-  const on = routePending || busy, was = $("map").inert;
-  for (const el of [$("map"), $("map3d"), $("top")]) el.inert = on;
-  for (const b of $("actions").querySelectorAll("button")) b.inert = on && (busy || !["undo", "redo"].includes(b.id));
+  const on = routePending || busy, was = $("map").inert, pick = choosing();
+  for (const el of [$("map"), $("map3d")]) el.inert = on;
+  // 候補を選んでいる間は、候補の一覧だけを残す。地図は候補の線を押せるように残し、地点を変える操作だけを止める (draw)
+  for (const el of $("top").children) el.inert = on || (pick && el.id !== "loops");
+  $("chat").inert = pick;
+  for (const b of $("actions").querySelectorAll("button")) {
+    b.inert = on ? busy || !["undo", "redo"].includes(b.id) : pick && ["reverse", "clear", "base"].includes(b.id);
+  }
   document.body.classList.toggle("wait", on);
   if (on === was) return;
   if (on) {
@@ -662,6 +668,7 @@ function draw() {
   placeGhost.setIcon(start ? icon("G", "goal") : icon("S", "start"));
   if (start && goal) movePlaceGhost();
   analyzeRoute();
+  const edit = !choosing(); // 候補を選んでいる間は、地点や線を動かせないようにする
   // 周回ルートのほかの候補は、いまのルートの下に灰色の線で出す。線を押すとその候補に切り替える
   shownLoops().forEach((c, i) => {
     if (c.route === route) return;
@@ -685,13 +692,13 @@ function draw() {
     const thicken = (by) => { casing.setStyle({ weight: 8 + by }); for (const l of strokes) l.setStyle({ weight: 4 + by }); };
     // 見えない太い線でドラッグを受ける。カーソルを載せている間は線を太くし、つかめる場所に丸印を出す
     L.polyline(ll, { opacity: 0, weight: 22, className: "route-hit" }).addTo(lines)
-      .on("mousedown", startRouteDrag)
-      .on("mouseover", () => thicken(3))
+      .on("mousedown", (e) => edit && startRouteDrag(e))
+      .on("mouseover", () => edit && thicken(3))
       .on("mousemove", (e) => {
         if (!map.dragging.enabled() || map.boxZoom.moved()) return; // 線を引っ張っている間と範囲を囲んでいる間は出さない
         const at = { lat: e.latlng.lat, lon: e.latlng.lng };
         const on = closestOnRoute(at);
-        grip.setLatLng([on.lat, on.lon]).addTo(map);
+        if (edit) grip.setLatLng([on.lat, on.lon]).addTo(map);
         if (prof) showAt(nearestIndex(at, 0, prof.pts), false);
       })
       .on("mouseout", () => { thicken(0); grip.remove(); showAt(); });
@@ -699,7 +706,7 @@ function draw() {
   drawRoadLegend();
   endMarkers = [];
   for (const e of entries()) {
-    const m = L.marker([e.p.lat, e.p.lon], { icon: icon(e.label, e.cls), draggable: true, title: e.p.name ?? "" }).addTo(markers);
+    const m = L.marker([e.p.lat, e.p.lon], { icon: icon(e.label, e.cls), draggable: edit, title: e.p.name ?? "" }).addTo(markers);
     if (e.p === start || e.p === goal) endMarkers.push(m);
     m.on("dragend", () => {
       // 横にずらして描いたマーカーは、見えている円の中心を新しい位置にする
@@ -708,14 +715,14 @@ function draw() {
       movePoint(e, { lat: q.lat, lon: q.lng });
     });
     // スタートの印からは、周回ルートも作れる
-    m.bindPopup(() => menu([...(e.p === start ? [["周回ルートを作る", openLoopDialog]] : []), ["この地点を削除", () => removePoint(e)]]));
+    if (edit) m.bindPopup(() => menu([...(e.p === start ? [["周回ルートを作る", openLoopDialog]] : []), ["この地点を削除", () => removePoint(e)]]));
   }
   layoutEnds();
   nogos.forEach((p, i) => {
     L.circle([p.lat, p.lon], { radius: NOGO_RADIUS_M, color: "#cf222e", weight: 1, interactive: false }).addTo(markers);
     // 近くの経由地のマーカーに隠れないよう、常に手前に出す
-    L.marker([p.lat, p.lon], { icon: icon(`×<b>${i + 1}</b>`, "nogo"), title: `通らない場所${i + 1}`, zIndexOffset: 1000 }).addTo(markers)
-      .bindPopup(() => menu([["通らない場所を外す", () => removeNogo(i)]]));
+    const m = L.marker([p.lat, p.lon], { icon: icon(`×<b>${i + 1}</b>`, "nogo"), title: `通らない場所${i + 1}`, zIndexOffset: 1000 }).addTo(markers);
+    if (edit) m.bindPopup(() => menu([["通らない場所を外す", () => removeNogo(i)]]));
   });
   pins.forEach((p, i) => {
     L.marker([p.lat, p.lon], { icon: icon(p.label, "pin"), title: p.name ?? "" }).addTo(markers)
@@ -756,7 +763,7 @@ function drawPois() {
       icon: L.divIcon({ className: "", html: view.poiHtml(p.kind), iconSize: [24, 24], iconAnchor: [12, 12] }),
       zIndexOffset: -1000, // 地点のマーカーを隠さない
     }).bindTooltip(tip, { direction: "top", offset: [0, -11] })
-      .on("click", () => openMenu(L.latLng(p.lat, p.lon), p.name))
+      .on("click", () => choosing() || openMenu(L.latLng(p.lat, p.lon), p.name))
       .addTo(pois);
   }
 }
@@ -1346,7 +1353,7 @@ let popupOpen = false, closingPopup = false;
 map.on("popupopen popupclose", (e) => (popupOpen = e.type === "popupopen"));
 map.on("preclick", () => (closingPopup = popupOpen));
 map.on("click", (e) => {
-  if (routeDragged) return;
+  if (routeDragged || choosing()) return;
   const ends = start && goal;
   // ダブルクリックの2回目。1回目で置いた地点や開いたメニューを、そのまま残す
   if (e.originalEvent.detail > 1) {
@@ -1439,13 +1446,19 @@ let loopSeq = 0;     // 条件の画面を閉じたあとに届いた結果を�
 let loopRows = null; // 一覧に行を作ってある候補 (loops)
 let loopClickAt = 0; // 候補の行を最後にクリックした時刻
 
-// 一覧と地図に出す候補。候補を選んだあとでルートを変えたら出さない。元に戻せばまた出る
+// 一覧と地図に出す候補。いまのルートが候補の1本である間だけ出す。元に戻すで候補を作る前に戻ると消え、やり直すとまた出る
 const shownLoops = () => (!routePending && loops?.some((c) => c.route === route) ? loops : []);
 
-// 候補cをいまのルートにする。スタート・経由地・ゴールが置かれ、ほかのルートと同じように編集できる
+// 候補の一覧を出している間はtrue。その間は、候補の切り替えと元に戻す以外でルートを変えられないようにする。
+// 候補を見比べている途中で地点を動かすと、ほかの候補に切り替えたときにその変更が消えるため。
+// 候補をダブルクリックで決めるか、一覧を閉じると、いつもどおり変えられる
+const choosing = () => shownLoops().length > 0;
+
+// 候補cをいまのルートにする。スタート・経由地・ゴールが置かれる。
+// 候補を切り替えている間は控えを取らず、元に戻すと候補を作る前の状態に1回で戻るようにする
 function showLoop(c) {
   if (busy || c.route === route) return;
-  checkpoint();
+  if (!choosing()) checkpoint();
   clearChat();
   routeSeq++; // 計算中の結果で上書きされないようにする
   routePending = false;
