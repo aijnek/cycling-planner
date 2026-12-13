@@ -16,7 +16,10 @@ export const SMOOTHING = { gsi: { smooth: 100, window: 100 }, route: { smooth: 4
 const MIN_DIP_M = 10;
 const tolerance = (gain) => Math.max(MIN_DIP_M, gain * 0.15);
 const GENTLE_PCT = 2, GENTLE_SPLIT_M = 1000; // この勾配未満が続く両端は切り落とし、途中でこの距離以上続けば区切る
-const MIN_GAIN_M = 30, MIN_AVG_PCT = 3; // 採用する区間の標高差と平均勾配
+const MIN_GAIN_M = 50, MIN_AVG_PCT = 3; // 採用する区間の標高差と平均勾配
+// 尾根道のように途中の上り下りで平均勾配が下がった長い上りは、平均がLOOSE_AVG_PCT以上で、
+// 途中のMIN_DIP_M以上の下りを除いて上った分を数えた平均がCLIMBING_AVG_PCT以上なら1つの区間にする
+const LOOSE_AVG_PCT = 2.5, CLIMBING_AVG_PCT = 3.5;
 // 分けられる下りがなくても平均勾配が足りない区間は、緩い上りの先に急な上りがある形なので、
 // 頂上から戻って、その先STEEP_SPAN_Mの平均勾配がSTEEP_PART_PCT以上の所までを上り区間にする
 const STEEP_PART_PCT = 3, STEEP_SPAN_M = 500;
@@ -38,6 +41,23 @@ function candidates(grid, from, to, tol) {
   }
   if (peak > start) list.push([start, peak]);
   return list;
+}
+
+// gridのfrom番目からto番目までにあるMIN_DIP_M以上の下りの合計
+function dips(grid, from, to) {
+  let sum = 0, hi = grid[from].ele, lo = hi, down = false;
+  for (let i = from + 1; i <= to; i++) {
+    const e = grid[i].ele;
+    if (!down) {
+      if (e > hi) hi = e;
+      else if (hi - e >= MIN_DIP_M) [down, lo] = [true, e];
+    } else if (e < lo) lo = e;
+    else if (e - lo >= MIN_DIP_M) {
+      sum += hi - lo;
+      [down, hi] = [false, e];
+    }
+  }
+  return sum;
 }
 
 // 区間の途中で緩い勾配が長く続く所を除いて分ける
@@ -112,7 +132,9 @@ export function analyze(coords, source = "route", { smooth, window } = SMOOTHING
         const length = grid[to].x - grid[from].x;
         const gain = grid[to].ele - grid[from].ele;
         if (length <= 0 || gain < MIN_GAIN_M) continue;
-        if ((gain / length) * 100 < MIN_AVG_PCT) {
+        const avg = (gain / length) * 100;
+        const ridge = avg >= LOOSE_AVG_PCT && ((gain + dips(grid, from, to)) / length) * 100 >= CLIMBING_AVG_PCT;
+        if (avg < MIN_AVG_PCT && !ridge) {
           // いちばん大きい下り (頂上m、その後の最低点v) を探す
           let m = from, top = from, v = -1, dip = 0;
           for (let i = from + 1; i <= to; i++) {
