@@ -17,8 +17,9 @@ const TOLERANCE_RATES = [0.15, 0.075, 0];
 const tolerance = (level) => (gain) => Math.max(10, gain * TOLERANCE_RATES[level]);
 const GENTLE_PCT = 2, GENTLE_SPLIT_M = 1000; // この勾配未満が続く両端は切り落とし、途中でこの距離以上続けば区切る
 const MIN_GAIN_M = 30, MIN_AVG_PCT = 3; // 採用する区間の標高差と平均勾配
-// 許容量を下げても平均勾配が足りない区間は、緩い上りの先に急な上りがある形なので、頂上までの平均がこの値以上になる所から始める
-const STEEP_PART_PCT = 4;
+// 許容量を下げても平均勾配が足りない区間は、緩い上りの先に急な上りがある形なので、
+// 頂上から戻って、その先STEEP_SPAN_Mの平均勾配がSTEEP_PART_PCT以上の所までを上り区間にする
+const STEEP_PART_PCT = 3, STEEP_SPAN_M = 500;
 
 // gridのfrom番目からto番目までの、上りの候補 [[最低点, 最高点]] (gridの番号)
 function candidates(grid, from, to, tol) {
@@ -116,11 +117,16 @@ export function analyze(coords, source = "route", { smooth, window } = SMOOTHING
             collect(from, to, level + 1);
             continue;
           }
-          let k = from + 1;
-          const steep = (k) => grid[to].ele - grid[k].ele >= MIN_GAIN_M &&
-            ((grid[to].ele - grid[k].ele) / (grid[to].x - grid[k].x)) * 100 >= STEEP_PART_PCT;
-          while (k < to && !steep(k)) k++;
-          if (k >= to) continue;
+          const span = Math.max(1, Math.round(STEEP_SPAN_M / step));
+          let k = to;
+          for (let i = to - 1; i >= from; i--) {
+            const b = Math.min(to, i + span);
+            if (((grid[b].ele - grid[i].ele) / (grid[b].x - grid[i].x)) * 100 >= STEEP_PART_PCT) k = i;
+            else if (grid[k].x - grid[i].x > GENTLE_SPLIT_M) break; // 1km未満の緩い所は越えて、前後の急な部分をつなげる
+          }
+          while (k < to && grid[k].grade < STEEP_PART_PCT) k++;
+          const rise = grid[to].ele - grid[k].ele;
+          if (rise < MIN_GAIN_M || (rise / (grid[to].x - grid[k].x)) * 100 < MIN_AVG_PCT) continue;
           collect(from, k, level); // 手前の緩い部分にも別の上りがあれば拾う
           from = k;
         }
