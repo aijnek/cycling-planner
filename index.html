@@ -381,8 +381,16 @@ const lines = L.layerGroup().addTo(map);
 const markers = L.layerGroup().addTo(map);
 let endMarkers = []; // 表示中のスタートとゴールのマーカー
 
-// ルート全体が収まる位置とズームにする。ボタンはズームボタンのすぐ下に置く
-const fitRoute = () => map.fitBounds(route.coords.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+// 表示範囲を合わせるときだけ、拡大率を0.25刻みにする。整数の拡大率だけだと、
+// わずかに収まらないルートが1段階小さく (半分の大きさで) 表示される
+function fineZoom(fn) {
+  map.options.zoomSnap = 0.25;
+  try { fn(); } finally { map.options.zoomSnap = 1; }
+}
+// coords [[lat, lon, ...]] の全体が収まる位置と拡大率にする
+const fitTo = (coords) => fineZoom(() => map.fitBounds(coords.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] }));
+// ルート全体を表示する。ボタンはズームボタンのすぐ下に置く
+const fitRoute = () => fitTo(route.coords);
 const fitControl = L.control({ position: "topleft" });
 fitControl.onAdd = () => {
   const el = L.DomUtil.create("div", "leaflet-bar");
@@ -881,7 +889,7 @@ function showParts(key) {
 // 別の区間に移ったときは最初に拡大する前の表示を覚えておく
 function zoomParts(key) {
   if (zoomed?.key === key) {
-    map.setView(zoomed.center, zoomed.zoom);
+    fineZoom(() => map.setView(zoomed.center, zoomed.zoom));
     zoomed = null;
     return;
   }
@@ -1420,7 +1428,7 @@ $("loopform").onsubmit = async (e) => {
     $("loopdlg").close();
     loops = j.candidates;
     showLoop(loops[0]);
-    map.fitBounds(loops.flatMap((c) => c.route.coords.map(([lat, lon]) => [lat, lon])), { padding: [30, 30] });
+    fitTo(loops.flatMap((c) => c.route.coords));
   } catch (err) {
     if (seq !== loopSeq) return;
     setLoopWorking(false, err.message);
@@ -1550,7 +1558,7 @@ $("gpxfile").onchange = async (e) => {
     checkpoint();
     clearChat();
     routeName = gpx.name;
-    map.fitBounds(gpx.pts.map(([lat, lon]) => [lat, lon]), { padding: [30, 30] });
+    fitTo(gpx.pts);
     loadTrack(gpx);
   } catch (err) {
     setStatus(err.message, true);
