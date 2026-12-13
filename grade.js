@@ -9,10 +9,46 @@ const MAX_SAMPLES = 50_000; // 長いルートでは間隔を広げる
 // BRouterの標高は約90m間隔の標高データから取るため、山腹をつづら折りで上る道では数十mの上下が混じる。
 // 標高をSMOOTH_Mの移動平均でならし、WINDOW_Mの前後の標高差から勾配を求める
 const SMOOTH_M = 400, WINDOW_M = 200;
-// 上り区間の条件。勾配がCLIMB_PCT以上の所が続く区間を、間の短い平坦や下りをはさんでつなぎ、長さと平均勾配で絞る
-const CLIMB_PCT = 2;
-const JOIN_GAP_M = 500, JOIN_DROP_M = 20;
-const MIN_CLIMB_M = 1000, MIN_CLIMB_PCT = 3;
+// 上り区間の条件。上り始めの最低点から最高点までを1つの区間とし、最高点からの下りが許容量を超えたら区切る。
+// 許容量は上った高さに応じて増やし、大きな上りほど途中の下りを含められるようにする
+const tolerance = (gain) => Math.max(10, gain * 0.15);
+const GENTLE_PCT = 2, GENTLE_SPLIT_M = 1000; // この勾配未満が続く両端は切り落とし、途中でこの距離以上続けば区切る
+const MIN_GAIN_M = 30, MIN_AVG_PCT = 3; // 採用する区間の標高差と平均勾配
+
+// 上りの候補 [[最低点, 最高点]] (gridの番号)
+function candidates(grid) {
+  const list = [];
+  let start = 0, peak = 0;
+  for (let i = 1; i < grid.length; i++) {
+    const e = grid[i].ele;
+    if (e > grid[peak].ele) peak = i;
+    else if (e < grid[start].ele) start = peak = i; // 上り始める前に下がった
+    else if (grid[peak].ele - e > tolerance(grid[peak].ele - grid[start].ele)) {
+      list.push([start, peak]);
+      start = peak = i;
+    }
+  }
+  if (peak > start) list.push([start, peak]);
+  return list;
+}
+
+// 区間の途中で緩い勾配が長く続く所を除いて分ける
+function splitGentle(grid, from, to) {
+  const parts = [];
+  let head = from;
+  for (let i = from; i <= to; i++) {
+    if (grid[i].grade >= GENTLE_PCT) continue;
+    let j = i;
+    while (j < to && grid[j + 1].grade < GENTLE_PCT) j++;
+    if (grid[j].x - grid[i].x >= GENTLE_SPLIT_M && i > from && j < to) {
+      parts.push([head, i]);
+      head = j;
+    }
+    i = j;
+  }
+  parts.push([head, to]);
+  return parts;
+}
 
 const RAD = Math.PI / 180;
 const meters = (a, b) => Math.hypot((b[1] - a[1]) * Math.cos(b[0] * RAD), b[0] - a[0]) * RAD * 6371000;
@@ -58,39 +94,19 @@ export function analyze(coords) {
     grid.push({ x: gx(i), ele: eles[i], grade: Number.isFinite(grade) ? grade : 0 });
   }
 
-  // 上りの続く区間を集め、間が短く、下る高さも小さければつなぐ
-  const runs = [];
-  for (let i = 0; i < grid.length; i++) {
-    if (grid[i].grade < CLIMB_PCT) continue;
-    let j = i;
-    while (j + 1 < grid.length && grid[j + 1].grade >= CLIMB_PCT) j++;
-    const prev = runs.at(-1);
-    if (prev && grid[i].x - grid[prev.to].x <= JOIN_GAP_M) {
-      let low = Infinity;
-      for (let m = prev.to; m <= i; m++) low = Math.min(low, grid[m].ele);
-      if (grid[prev.to].ele - low <= JOIN_DROP_M) prev.to = j;
-      else runs.push({ from: i, to: j });
-    } else runs.push({ from: i, to: j });
-    i = j;
-  }
-
   const climbs = [];
-  for (let { from, to } of runs) {
-    // 両端を区間内で最も低い所と最も高い所に合わせる
-    let lo = from, hi = to;
-    for (let m = from; m <= to; m++) {
-      if (grid[m].ele < grid[lo].ele) lo = m;
-      if (grid[m].ele > grid[hi].ele) hi = m;
+  for (const [s0, p0] of candidates(grid)) {
+    for (let [from, to] of splitGentle(grid, s0, p0)) {
+      // 両端の緩い部分を切り落とし、平均勾配が薄まらないようにする
+      while (from < to && grid[from].grade < GENTLE_PCT) from++;
+      while (to > from && grid[to].grade < GENTLE_PCT) to--;
+      const length = grid[to].x - grid[from].x;
+      const gain = grid[to].ele - grid[from].ele;
+      if (length <= 0 || gain < MIN_GAIN_M || (gain / length) * 100 < MIN_AVG_PCT) continue;
+      let max = -Infinity;
+      for (let m = from; m <= to; m++) max = Math.max(max, grid[m].grade);
+      climbs.push({ from: grid[from].x, to: grid[to].x, gain, avg: (gain / length) * 100, max });
     }
-    if (hi <= lo) continue;
-    [from, to] = [lo, hi];
-    const length = grid[to].x - grid[from].x;
-    const gain = grid[to].ele - grid[from].ele;
-    const avg = (gain / length) * 100;
-    if (length < MIN_CLIMB_M || avg < MIN_CLIMB_PCT) continue;
-    let max = -Infinity;
-    for (let m = from; m <= to; m++) max = Math.max(max, grid[m].grade);
-    climbs.push({ from: grid[from].x, to: grid[to].x, gain, avg, max });
   }
 
   // 最大勾配はルート全体から取る。上り区間に入らない短い坂のこともあるので、位置も返す
