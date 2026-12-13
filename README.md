@@ -75,6 +75,7 @@ npm start
 | `compose.yaml`, `brouter/` | BRouterのコンテナと地図データの取得 |
 | `features/` | 峠・林道の一覧（`features.json`）の生成 |
 | `docs/aws-hosting.md` | AWSで動かす際の検討事項 |
+| `site/` | 紹介用のlanding page（静的なHTMLとCSS）。`site/index.html` をブラウザで開けば表示できる |
 
 地図データと一覧は、同じスクリプトを再実行すると更新分だけ取り直します。
 
