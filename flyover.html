@@ -25,6 +25,9 @@
   #play:hover { background: var(--primary-hover); }
   #readout { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-muted); white-space: nowrap; }
   #profile { width: 100%; height: 44px; display: block; background: var(--surface-sunken); border-radius: var(--radius-sm); cursor: pointer; touch-action: none; }
+  /* SVGは押しただけでもブラウザの枠が付くので、キーボードで選んだときだけ枠を出す */
+  #profile:focus { outline: none; }
+  #profile:focus-visible { box-shadow: var(--focus-ring); }
   #legend { display: flex; gap: 8px; margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
   #legend i { display: inline-block; width: 9px; height: 9px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; }
   #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px); background: #fffffff0; padding: 6px 12px; border-radius: var(--radius-sm); box-shadow: var(--shadow-md); }
