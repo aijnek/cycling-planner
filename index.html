@@ -800,6 +800,8 @@ const hoverDot = L.circleMarker([0, 0], { radius: 6, color: "#fff", weight: 2, f
 const grip = L.circleMarker([0, 0], { radius: 8, color: "#4c3fe0", weight: 3, fillColor: "#fff", fillOpacity: 1, interactive: false });
 // Shift+ドラッグで範囲を囲み始めたら、ルートの線の上で出していた丸印と標高プロファイルの縦線を消す
 map.on("boxzoomstart", () => { grip.remove(); showAt(); });
+// 囲んだ範囲への拡大も0.25刻みにする。Leafletは整数の拡大率で合わせ始めるので、同じ範囲で合わせ直す
+map.on("boxzoomend", (e) => fineZoom(() => map.fitBounds(e.boxZoomBounds)));
 
 // 標高プロファイルのi番目の点を、プロファイル上の縦線と地図上の丸印の両方で示す。iを省くと消す。dotがfalseなら地図上の丸印は出さない
 function showAt(i, dot = true) {
