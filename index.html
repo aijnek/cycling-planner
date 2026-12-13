@@ -430,11 +430,11 @@ function draw3d() {
   three.show({ route, pending: routePending, points: entries().map((e) => ({ ...e.p, label: e.label, cls: e.cls })), nogos, pins, pois: route?.pois ?? [] });
 }
 
-// 点の列 [[lat, lon]] が収まるように、表示中の地図 (立体表示の間は立体表示の地図) を動かす。maxZoomを渡すと、その縮尺までしか拡大しない
+// 点の列 [[lat, lon, 標高?]] が収まるように、表示中の地図 (立体表示の間は立体表示の地図) を動かす。maxZoomを渡すと、その縮尺までしか拡大しない。
+// 立体表示では標高で映る位置が変わるので、標高も渡す
 function fitTo(coords, padding = 30, maxZoom) {
-  const ll = coords.map(([lat, lon]) => [lat, lon]);
-  if (in3d) three.fit(ll, padding, maxZoom);
-  else map.fitBounds(ll, { padding: [padding, padding], maxZoom });
+  if (in3d) three.fit(coords, padding, maxZoom);
+  else map.fitBounds(coords.map(([lat, lon]) => [lat, lon]), { padding: [padding, padding], maxZoom });
 }
 
 // 表示中の地図を、いまの表示に戻す関数を返す
@@ -818,15 +818,15 @@ function analyzeRoute() {
   prof = view.profileOf(route?.coords ?? [], route?.ele_source);
 }
 
-// 上り区間の線。両端は区間の始まりと終わりの距離にあたる位置を補う
+// 上り区間の線 [[lat, lon, 標高]]。両端は区間の始まりと終わりの距離にあたる位置を補う
 function climbPoints(c) {
   const { pts, xs } = prof;
   const at = (d) => {
     const i = Math.max(1, xs.findIndex((x) => x >= d));
     const t = (d - xs[i - 1]) / (xs[i] - xs[i - 1] || 1);
-    return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t];
+    return pts[i].map((v, k) => pts[i - 1][k] + (v - pts[i - 1][k]) * t);
   };
-  return [at(c.from), ...pts.filter((_, i) => xs[i] > c.from && xs[i] < c.to).map(([lat, lon]) => [lat, lon]), at(c.to)];
+  return [at(c.from), ...pts.filter((_, i) => xs[i] > c.from && xs[i] < c.to), at(c.to)];
 }
 
 // ---- 区間を示す、区間に拡大する ----
@@ -835,14 +835,14 @@ function climbPoints(c) {
 const roadParts = (kind) => (kind && route?.road?.filter((r) => r.kinds.includes(kind))) || [];
 
 // keyが数なら一覧のkey番目の上り区間、文字列ならルート情報の種類の区間。
-// 返すのは {lines: 地図の線, spans: 標高プロファイルの範囲 {from, to: スタートからの距離(m)}}
+// 返すのは {lines: 地図の線 [[lat, lon, 標高]], spans: 標高プロファイルの範囲 {from, to: スタートからの距離(m)}}
 function partsOf(key) {
   if (typeof key === "number") {
     const c = prof?.climbs[key];
     return { lines: c ? [climbPoints(c)] : [], spans: c ? [c] : [] };
   }
   const parts = roadParts(key);
-  const lines = parts.map((r) => route.coords.slice(r.from, r.to + 1).map(([lat, lon]) => [lat, lon]));
+  const lines = parts.map((r) => route.coords.slice(r.from, r.to + 1));
   if (!prof || !parts.length) return { lines, spans: [] };
   // 種類の区間は点の番号で表すので、ルートの線に沿った距離の割合でプロファイルの位置にする
   const cum = [0];
