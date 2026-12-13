@@ -40,6 +40,9 @@
   .landmark.above::after { display: none; }
   .landmark.above::before { content: "▲ "; font-size: 11px; vertical-align: 1px; }
   .landmark { opacity: 0; transition: opacity .5s; }
+  /* 補給・休憩地点の印。メイン画面と同じ見た目 */
+  .poi { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 12px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 3px #0007; }
+  .poi.small { font-size: 10px; }
   .landmark.on { opacity: 1; }
 </style>
 </head>
@@ -57,6 +60,7 @@
     <clipPath id="profile-clip"><path id="profile-area"/></clipPath>
     <g id="profile-grades" clip-path="url(#profile-clip)" shape-rendering="crispEdges"></g>
     <path id="profile-path" fill="none" stroke="#4c3fe0" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+    <g id="profile-pois" stroke-width="2"></g>
     <line id="profile-cursor" y1="0" y2="100" stroke="#1d2433" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
   </svg>
   <div class="row">
@@ -82,7 +86,7 @@
 </div>
 <script type="module">
 import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
-import { profileOf, drawProfile, gradeAt, GRADE_LEGEND, roadStyle, roadLegendRows } from "/route-view.js";
+import { profileOf, drawProfile, gradeAt, GRADE_LEGEND, roadStyle, roadLegendRows, POI_KINDS, poiHtml } from "/route-view.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("ja-JP");
@@ -103,7 +107,7 @@ async function loadRoute() {
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
-      return { name: q.get("name") || `${j.stats.distance_km} km`, coords: j.coords, road: j.road };
+      return { name: q.get("name") || `${j.stats.distance_km} km`, coords: j.coords, road: j.road, pois: j.pois };
     } catch (e) {
       loadError = `指定した地点のルートを計算できませんでした（${e.message}）。代わりに下のルートを表示しています。`;
     }
@@ -118,7 +122,7 @@ async function loadRoute() {
   return { name: "サンプル: 林道鋸山線（奥多摩駅側から大ダワ方面へ）", coords };
 }
 
-const { name, coords, road } = await loadRoute(); // coords: [[lat, lon, ele]]、road: 道路の種類の区間 [{from, to: coordsの番号, kinds}]
+const { name, coords, road, pois } = await loadRoute(); // coords: [[lat, lon, ele]]、road: 道路の種類の区間 [{from, to: coordsの番号, kinds}]、pois: 補給・休憩地点
 $("title").textContent = name || "ルート";
 
 // ルートの線はメイン画面と同じく道路の種類で塗り分ける。道路の情報がなければ (サンプルや古いタブから開いたとき) 一般道の色の1本の線にする
@@ -508,11 +512,28 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 
 // ---- 標高プロファイル ----
-// メイン画面と同じく勾配で塗り分ける。profの距離は標高のある点だけで測るので、位置posは全体に対する割合で読み替える
+// メイン画面と同じく勾配で塗り分け、補給・休憩地点の目盛りを付ける。profの距離は標高のある点だけで測るので、位置posは全体に対する割合で読み替える
 const prof = profileOf(coords);
-drawProfile(prof);
+drawProfile(prof, pois);
 $("legend").innerHTML = prof ? GRADE_LEGEND : "";
 const gradeAtPos = (d) => (prof ? Math.round(gradeAt(prof.grid, (d / total) * prof.xs.at(-1))) || 0 : null);
+
+// ---- 補給・休憩地点 ----
+// メイン画面と同じ丸印を地形の上に置く。遠くの印で画面が埋まらないよう、自転車からPOI_RANGE以内のものだけ出す
+const POI_RANGE = 3000;
+const poiMarkers = (pois ?? []).filter((p) => POI_KINDS[p.kind]).map((p) => {
+  const el = document.createElement("div");
+  el.innerHTML = poiHtml(p.kind);
+  el.title = p.name ? `${p.name}（${POI_KINDS[p.kind][0]}）` : POI_KINDS[p.kind][0];
+  return { p, shown: false, marker: new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]) };
+});
+function drawPois(rider) {
+  for (const m of poiMarkers) {
+    const on = distM(rider, [m.p.lat, m.p.lon]) <= POI_RANGE;
+    if (on !== m.shown) on ? m.marker.addTo(map) : m.marker.remove();
+    m.shown = on;
+  }
+}
 
 // ---- 再生 ----
 // back: 自転車の後ろのカメラまでの距離, height: 自転車からのカメラの高さ (m)
@@ -571,6 +592,7 @@ function render(snap = false, dt = 0) {
   $("landmarks").classList.remove("hidden");
   setCamera([camLL[0], camLL[1], base + camLift], [p[0], p[1], riderAlt]);
   drawLandmarks(p, exag, riderAlt);
+  drawPois(p);
   updateLabels(snap);
   $("seek").value = Math.round((pos / total) * 1000);
   $("profile-cursor").setAttribute("x1", (pos / total) * 600);
