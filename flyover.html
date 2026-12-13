@@ -43,6 +43,10 @@
   /* 補給・休憩地点の印。メイン画面と同じ見た目 */
   .poi { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 12px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 3px #0007; }
   .poi.small { font-size: 10px; }
+  /* スタートとゴールの印。メイン画面の .pt と同じ見た目で、補給・休憩地点の印より手前に出す */
+  .end { z-index: 1; }
+  .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px #0007; }
+  .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; }
   .landmark.on { opacity: 1; }
 </style>
 </head>
@@ -534,6 +538,22 @@ function drawPois(rider) {
     m.shown = on;
   }
 }
+
+// ---- スタートとゴール ----
+const endMarkers = [["S", "start", coords[0]], ["G", "goal", coords.at(-1)]].map(([label, cls, [lat, lon]]) => {
+  const el = document.createElement("div");
+  el.className = "end";
+  el.innerHTML = `<div class="pt ${cls}">${label}</div>`;
+  return new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map);
+});
+// 周回ルートなどでスタートとゴールが画面上で重なるときは、メイン画面と同じくSとGを左右に並べる
+function layoutEnds() {
+  const [s, g] = endMarkers.map((m) => map.project(m.getLngLat()));
+  const near = Math.hypot(s.x - g.x, s.y - g.y) < 26; // 印の直径
+  endMarkers[0].setOffset(near ? [-13, 0] : [0, 0]);
+  endMarkers[1].setOffset(near ? [13, 0] : [0, 0]);
+}
+map.on("move", layoutEnds);
 
 // ---- 再生 ----
 // back: 自転車の後ろのカメラまでの距離, height: 自転車からのカメラの高さ (m)
