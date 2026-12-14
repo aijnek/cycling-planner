@@ -58,19 +58,28 @@ S.data('climbs', await S.box('#climbs')); S.data('climbRow', top.box); S.data('c
 // 動画に重ねる拡大表示のため、一覧の見出しと選ぶ行の値、勾配の凡例の文字と色を控える
 S.data('climbHead', await state(() => [...document.querySelectorAll('#climbs th')].map((c) => c.textContent))); S.data('climbCells', top.cells);
 S.data('grades', await state(() => [...document.querySelectorAll('#legend span')].map((e) => [e.textContent, e.querySelector('i').style.backgroundColor])));
-// 標高の図の上でカーソルを動かし、その地点の勾配を出す。急な所を通るよう、最大勾配の地点をまたぐ
+// 標高の図の上でカーソルを動かし、その地点の勾配を出す。最大勾配の地点まで上りをたどり、そこで止めて数字を読めるようにする
 const pf = await S.box('#profile');
-const maxAt = await state(() => prof.maxAt / prof.xs.at(-1));
-const u0 = Math.max(0.02, maxAt - 0.13), u1 = Math.min(0.98, maxAt + 0.1);
 const tipNow = () => { const x = +document.getElementById('profile-cursor').getAttribute('x1'); const r = [...document.querySelectorAll('#profile-grades rect')].find((e) => x >= +e.getAttribute('x') && x < +e.getAttribute('x') + +e.getAttribute('width')); return [document.getElementById('profile-tip').textContent, r ? r.getAttribute('fill') : null]; };
+// 止める位置は、最大勾配の地点のまわりで、出る勾配がいちばん大きい所にする。コマを撮らずにカーソルを当てて調べ、元の位置に戻す
+const uMax = await state(() => prof.maxAt / prof.xs.at(-1));
+const home = [S.cur.x, S.cur.y]; let stop = { g: -Infinity };
+for (let off = -5; off <= 5; off += 0.5) {
+  const x = pf.x + pf.w * uMax + off; await S.place(x, pf.cy);
+  const [tip, fill] = await state(tipNow), g = +(tip.match(/勾配 (-?\d+)%/)?.[1] ?? NaN);
+  if (g > stop.g || (g === stop.g && Math.abs(off) < Math.abs(stop.off))) stop = { g, off, x, tip, fill };
+}
+await S.place(...home); console.log('止める地点', stop.tip, stop.fill);
+S.data('tipStop', [stop.tip, stop.fill]);
+const x0 = Math.max(pf.x + pf.w * 0.02, stop.x - pf.w * 0.13);
 const tips = [];
-await S.move(pf.x + pf.w * u0, pf.cy, 0.75); S.mark('prof'); tips.push([S.n - 1, ...await state(tipNow)]);
-for (let i = 1, k = Math.round(1.5 * FPS); i <= k; i++) {
+await S.move(x0, pf.cy, 0.75); S.mark('prof'); tips.push([S.n - 1, ...await state(tipNow)]);
+for (let i = 1, k = Math.round(1.05 * FPS); i <= k; i++) {
   const t = i / k, e = t * t * (3 - 2 * t);
-  await S.place(pf.x + pf.w * (u0 + (u1 - u0) * e), pf.cy); await S.frame(); tips.push([S.n - 1, ...await state(tipNow)]);
+  await S.place(x0 + (stop.x - x0) * e, pf.cy); await S.frame(); tips.push([S.n - 1, ...await state(tipNow)]);
 }
 S.data('tips', tips); console.log(tips[0], tips.at(-1));
-await S.wait(0.2);
+await S.wait(0.65);
 // 一覧の行にカーソルを載せると区間が地図と標高の図に出て、クリックすると地図がその上りに寄る。カーソルは行に置いたままにして、区間を出し続ける
 await S.move(top.cx, top.cy, 0.55); S.mark('hover'); await S.wait(0.3);
 S.mark('climb'); await S.click(); await S.wait(0.7);
