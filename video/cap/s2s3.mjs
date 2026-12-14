@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { stage, API, EXPOSE, MAP3D, SCREEN_LINE } from './stage.mjs';
+import { stage, API, EXPOSE, MAP3D, SCREEN_LINE, FPS } from './stage.mjs';
 const rec = JSON.parse(fs.readFileSync('data/ai2.json'));
 // 実際の応答は15秒。待ち時間だけを縮め、内容と順番は変えない
 const T = [350, 700, 1000, 1400, 2000, 2000, 4300];
@@ -50,29 +50,47 @@ const to = Math.max(0, p0.top - 54);
 for (let i = 1; i <= 34; i++) { const t = i / 34, k = t * t * (3 - 2 * t); await page.evaluate((v) => { document.getElementById('log').scrollTop = v; }, p0.scroll + (to - p0.scroll) * k); await S.frame(); }
 S.mark('scrolled'); const p1 = await state(para); S.data('notes', p1.box); S.data('notesText', p1.text); console.log(p1.text);
 S.data('bubble', await S.box('.b.assistant')); S.data('log', await S.box('#log')); S.data('info', await S.box('#info')); S.data('summary', await S.box('#summary')); S.data('profile', await S.box('#profile')); S.data('chat', await S.box('#chat'));
-// ---- 20〜27.5秒: 上り区間の一覧でいちばん大きい上りを選び、航空写真と立体表示に切り替える
+// ---- 20〜30秒: 標高の図で勾配の色を見せ、上り区間の一覧でいちばん大きい上りを選んでから、航空写真と立体表示に切り替える
 await S.until(15.2);
-const rows = await state(() => [...document.querySelectorAll('#climbrows tr')].map((r) => { const b = r.getBoundingClientRect(); return { cx: b.x + b.width * 0.42, cy: b.y + b.height / 2, box: [b.x, b.y, b.width, b.height], gain: +r.cells[3].textContent.replace(/[^\d]/g, ''), text: r.innerText.replace(/\s+/g, ' ') }; }));
+const rows = await state(() => [...document.querySelectorAll('#climbrows tr')].map((r) => { const b = r.getBoundingClientRect(); return { cx: b.x + b.width * 0.42, cy: b.y + b.height / 2, box: [b.x, b.y, b.width, b.height], gain: +r.cells[3].textContent.replace(/[^\d]/g, ''), cells: [...r.cells].map((c) => c.textContent), text: r.innerText.replace(/\s+/g, ' ') }; }));
 const top = rows.reduce((a, r) => (r.gain > a.gain ? r : a));
 S.data('climbs', await S.box('#climbs')); S.data('climbRow', top.box); S.data('climbText', top.text); S.data('legend', await S.box('#legend')); console.log(top.text);
-await S.move(top.cx, top.cy, 0.6); S.mark('hover'); await S.wait(0.25);
+// 動画に重ねる拡大表示のため、一覧の見出しと選ぶ行の値、勾配の凡例の文字と色を控える
+S.data('climbHead', await state(() => [...document.querySelectorAll('#climbs th')].map((c) => c.textContent))); S.data('climbCells', top.cells);
+S.data('grades', await state(() => [...document.querySelectorAll('#legend span')].map((e) => [e.textContent, e.querySelector('i').style.backgroundColor])));
+// 標高の図の上でカーソルを動かし、その地点の勾配を出す。急な所を通るよう、最大勾配の地点をまたぐ
+const pf = await S.box('#profile');
+const maxAt = await state(() => prof.maxAt / prof.xs.at(-1));
+const u0 = Math.max(0.02, maxAt - 0.13), u1 = Math.min(0.98, maxAt + 0.1);
+const tipNow = () => { const x = +document.getElementById('profile-cursor').getAttribute('x1'); const r = [...document.querySelectorAll('#profile-grades rect')].find((e) => x >= +e.getAttribute('x') && x < +e.getAttribute('x') + +e.getAttribute('width')); return [document.getElementById('profile-tip').textContent, r ? r.getAttribute('fill') : null]; };
+const tips = [];
+await S.move(pf.x + pf.w * u0, pf.cy, 0.75); S.mark('prof'); tips.push([S.n - 1, ...await state(tipNow)]);
+for (let i = 1, k = Math.round(1.5 * FPS); i <= k; i++) {
+  const t = i / k, e = t * t * (3 - 2 * t);
+  await S.place(pf.x + pf.w * (u0 + (u1 - u0) * e), pf.cy); await S.frame(); tips.push([S.n - 1, ...await state(tipNow)]);
+}
+S.data('tips', tips); console.log(tips[0], tips.at(-1));
+await S.wait(0.2);
+// 一覧の行にカーソルを載せると区間が地図と標高の図に出て、クリックすると地図がその上りに寄る。カーソルは行に置いたままにして、区間を出し続ける
+await S.move(top.cx, top.cy, 0.55); S.mark('hover'); await S.wait(0.3);
 S.mark('climb'); await S.click(); await S.wait(0.7);
 S.data('climbLine', await state(() => { const b = document.getElementById('map').getBoundingClientRect(); return partsOf(0).lines[0].filter((_, i) => i % 3 === 0).map((c) => { const p = __map.latLngToContainerPoint([c[0], c[1]]); return [+(p.x + b.x).toFixed(1), +(p.y + b.y).toFixed(1)]; }); }));
-await S.until(16.95);
+S.data('map', await S.box('#map'));
+await S.until(20.2);
 const labels = await state(() => [...document.querySelectorAll('.leaflet-control-layers label')].map((l) => { const b = l.getBoundingClientRect(); return { x: b.x + 9, y: b.y + b.height / 2, text: l.innerText.trim() }; }));
 const photo = labels.find((l) => l.text === '航空写真'), relief = labels.find((l) => l.text === '立体表示');
 S.data('layers', await S.box('.leaflet-control-layers'));
-await S.move(photo.x, photo.y, 0.6); S.mark('photo'); await S.click(); await S.wait(0.35);
-await S.move(relief.x, relief.y, 0.25); await S.wait(0.05); S.mark('relief'); await S.click(); await S.wait(0.45);
+await S.move(photo.x, photo.y, 0.55); S.mark('photo'); await S.click(); await S.wait(0.2);
+await S.move(relief.x, relief.y, 0.25); await S.wait(0.05); S.mark('relief'); await S.click(); await S.wait(0.35);
 // 右ボタンのドラッグで向きを変える
 const m3 = await S.box('#map3d');
 await S.move(m3.x + m3.w * 0.56, m3.y + m3.h * 0.5, 0.4);
 S.mark('turn'); await S.down('right'); await S.wait(0.05);
-await S.move(m3.x + m3.w * 0.56 + -50, m3.y + m3.h * 0.5 - 18, 1.1, 0); await S.wait(0.05);
+await S.move(m3.x + m3.w * 0.56 + -50, m3.y + m3.h * 0.5 - 18, 0.95, 0); await S.wait(0.05);
 await S.up(); S.mark('turned');
 // もう一度その上りを選ぶと、地形の上で区間が強調され、区間が収まるように視点が動く
-await S.move(top.cx, top.cy, 0.55); await S.wait(0.2);
+await S.move(top.cx, top.cy, 0.45); await S.wait(0.12);
 S.mark('climb3d'); await S.click();
-await S.wait(2.4);
+await S.wait(2.2);
 console.log(await state(() => JSON.stringify({ bearing: __map3.getBearing(), pitch: __map3.getPitch(), zoom: __map3.getZoom() })));
 await S.finish();
