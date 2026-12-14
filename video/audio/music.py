@@ -16,9 +16,9 @@ CH = {  # 低音, 和音
  'G': ('G2', ['B3', 'D4', 'F#4', 'A4']), 'A': ('A2', ['C#4', 'E4', 'A4', 'B4']), 'F#m': ('F#2', ['A3', 'C#4', 'E4', 'A4']),
  'Bm': ('B2', ['A3', 'D4', 'F#4', 'B4']), 'D': ('D2', ['A3', 'D4', 'F#4', 'A4']), 'Em': ('E2', ['G3', 'B3', 'D4', 'F#4']),
 }
-PROG = ['G','A', 'G','A', 'F#m','Bm', 'G','A', 'D','G','A', 'Bm','G','A', 'Bm','G','A', 'G','A','F#m','Bm','A', 'D','D']
+PROG = ['G','A', 'G','A', 'F#m','Bm', 'G','A', 'D','G','Em','A', 'Bm','G','A', 'Bm','G','A', 'G','A','Bm','A', 'D','D']
 CALM = (5, 6)  # AIに頼む文を打って待つ間は音を減らす
-def full(b): return 7 <= b <= 8 or 12 <= b <= 14 or 17 <= b <= 22  # 打楽器と弦を厚くする小節
+def full(b): return 7 <= b <= 8 or 13 <= b <= 15 or 18 <= b <= 22  # 打楽器と弦を厚くする小節
 assert len(PROG) == 24
 
 def sf(notes, bank, prog, gain=1.0, sub=0.0):
@@ -62,26 +62,26 @@ for b, c in enumerate(PROG, 1):
     ks = [m(x) + 12 for x in CH[c][1]]
     for j in range(16):
         if b in CALM and j % 2: continue
-        if [1,0,0,1,0,0,1,0,1,0,0,1,0,1,0,0][j] or (b >= 18 and j % 2 == 0):
+        if [1,0,0,1,0,0,1,0,1,0,0,1,0,1,0,0][j] or (b >= 19 and j % 2 == 0):
             pluck.append((t0(b, j / 4) + abs(hum(0.004)), 0.25, ks[(j * 3 + b) % 4], 0.45 + 0.15 * (j % 8 == 0) + hum(0.04)))
 # ---- 旋律 ----
 MEL = {3: 'F#5 1.5,E5 .5,D5 2', 4: 'E5 1.5,C#5 .5,B4 2',
  7: 'F#5 1.5,E5 .5,D5 1,F#5 1', 8: 'E5 1.5,F#5 .5,A5 2', 9: 'F#5 2.5,E5 .5,D5 1',
- 10: 'D5 1.5,E5 .5,F#5 2', 11: 'E5 1.5,D5 .5,C#5 2', 12: 'D5 1,F#5 1,E5 1,D5 1', 13: 'D5 1,E5 .5,F#5 .5,A5 2', 14: 'E5 1.5,C#5 .5,E5 1,A5 1',
- 15: 'F#5 2.5,E5 .5,D5 1', 16: 'F#5 1.5,E5 .5,D5 1,F#5 1', 17: 'A5 1.5,F#5 .5,E5 2',
- 18: 'A5 1.5,F#5 .5,D5 1,F#5 1', 19: 'B5 1,A5 1,E5 1.5,F#5 .5', 20: 'A5 1.5,E5 .5,C#5 1,E5 1', 21: 'F#5 1,A5 1,B5 1.5,A5 .5', 22: 'C#6 1,B5 1,A5 1,E5 1', 23: 'D6 4'}
+ 10: 'D5 1.5,E5 .5,F#5 2', 11: 'G5 1.5,F#5 .5,E5 2', 12: 'E5 1.5,D5 .5,C#5 2', 13: 'D5 1,F#5 1,E5 1,D5 1', 14: 'D5 1,E5 .5,F#5 .5,A5 2', 15: 'E5 1.5,C#5 .5,E5 1,A5 1',
+ 16: 'F#5 2.5,E5 .5,D5 1', 17: 'F#5 1.5,E5 .5,D5 1,F#5 1', 18: 'A5 1.5,F#5 .5,E5 2',
+ 19: 'A5 1.5,F#5 .5,D5 1,F#5 1', 20: 'B5 1,A5 1,E5 1.5,F#5 .5', 21: 'F#5 1,A5 1,B5 1.5,A5 .5', 22: 'C#6 1,B5 1,A5 1,E5 1', 23: 'D6 4'}
 bell, lead = [], []
 for b, line in MEL.items():
     q = 0
     for n in line.split(','):
         k, d = n.split(); d = float(d); t = t0(b, q) + abs(hum()); q += d
         bell.append((t, d * B * 0.98, m(k), (0.5 if b < 7 else 0.6) + hum(0.03)))
-        if b >= 16: lead.append((t, d * B * 1.02, m(k) - 12, 0.6))
+        if b >= 17: lead.append((t, d * B * 1.02, m(k) - 12, 0.6))
 # ---- 弦 ----
 strs = []
 for b, c in enumerate(PROG, 1):
     if full(b):
-        for x in CH[c][1][:3]: strs.append((t0(b), BAR * 1.02, m(x) + (12 if b >= 18 else 0), 0.5))
+        for x in CH[c][1][:3]: strs.append((t0(b), BAR * 1.02, m(x) + (12 if b >= 19 else 0), 0.5))
 for x in ('D4', 'F#4', 'A4'): strs.append((t0(23), 2.8, m(x), 0.45))
 # ---- 打楽器 ----
 snare, hats, kick_t = [], [], []
@@ -99,8 +99,8 @@ for b in range(3, 23):
         v = (0.5 if j % 4 == 2 else 0.3 if j % 2 == 0 else 0.18) + hum(0.03)
         hats.append((t0(b, j / 4) + (0.012 if j % 2 else 0) + abs(hum(0.002)), 0.08, 42, v))
         if fl and j % 2 == 0: hats.append((t0(b, j / 4), 0.1, 70, 0.4))
-for j, v in enumerate([0.25, 0.3, 0.4, 0.5, 0.62, 0.75]): snare.append((t0(17, 2.5 + j / 4), 0.1, 38, v))
-cym = [(t0(b), 3.0, 49, v) for b, v in ((7, 0.55), (12, 0.55), (15, 0.4), (18, 0.8), (23, 0.6))]  # 場面の変わり目
+for j, v in enumerate([0.25, 0.3, 0.4, 0.5, 0.62, 0.75]): snare.append((t0(18, 2.5 + j / 4), 0.1, 38, v))
+cym = [(t0(b), 3.0, 49, v) for b, v in ((7, 0.55), (13, 0.55), (16, 0.4), (19, 0.8), (23, 0.6))]  # 場面の変わり目
 
 def kick():
     n = int(0.32 * SR); t = np.arange(n) / SR
@@ -138,7 +138,7 @@ for b, c in enumerate(PROG, 1):
                 pad[i:i + n, s] += (2 * ((f * t + ph) % 1) - 1) * e * 0.12
 pad = pad[:N]
 lo, hi = filt(pad, 'low', 700), filt(pad, 'low', 2600)
-bright = env([(0, .05), (5, .25), (10, .2), (13.5, .1), (14.95, .55), (15, .75), (20, .4), (27.5, .7), (35, .4), (40, .7), (42.5, 1), (52.5, .9), (55, .5), (60, .1)])
+bright = env([(0, .05), (5, .25), (10, .2), (13.5, .1), (14.95, .55), (15, .75), (20, .4), (30, .7), (37.5, .4), (42.5, .7), (45, 1), (52.5, .9), (55, .5), (60, .1)])
 pad = (lo * (1 - bright) + hi * bright) * duck[:, None]
 
 def ir(sec, seed):
@@ -159,7 +159,7 @@ ld = filt(sf(lead, 0, 48, 0.2), 'high', 200); stg = filt(sf(strs, 0, 48, 0.34), 
 dr = sf(snare, 128, 0, 0.42); ht = filt(sf(hats, 128, 0, 0.17), 'high', 3000); cy = filt(sf(cym, 128, 0, 0.16), 'high', 1500)
 # 場面の変わり目に向けて盛り上げる音
 rise = np.zeros((N, 2))
-for end, n_s, g in ((15.0, 2.3, .05), (27.5, 1.1, .035), (42.5, 1.25, .06)):
+for end, n_s, g in ((15.0, 2.3, .05), (30.0, 1.1, .035), (45.0, 1.25, .06)):
     n = int(n_s * SR); t = np.arange(n) / n; x = rng.normal(size=(n, 2)); y = np.zeros((n, 2)); zi = [None, None]
     for k in range(0, n, 1024):
         f = 400 * (16 ** t[k]); sos = signal.butter(2, [f, min(f * 2.2, 20000)], 'band', fs=SR, output='sos')
@@ -213,5 +213,5 @@ print('LUFS', round(L.integrated_loudness(mix), 2), 'peak', round(float(np.abs(m
 wavfile.write('audio/mix.wav', SR, (mix * 32767).clip(-32768, 32767).astype(np.int16))
 if '--stems' in sys.argv:
     for n, a in dict(pno=pno, plk=plk, bl=bl, ld=ld, stg=stg, pad=pad * .33, bass=st(bass) * .27, kick=st(kk) * .34, dr=dr, ht=ht, cy=cy, rise=rise).items():
-        a5 = [a[int(x * SR):int(y * SR)] for x, y in ((0, 5), (5, 15), (15, 22.5), (22.5, 30), (30, 37.5), (42.5, 55), (55, 58))]
+        a5 = [a[int(x * SR):int(y * SR)] for x, y in ((0, 5), (5, 15), (15, 20), (20, 30), (30, 37.5), (45, 55), (55, 58))]
         print(n.ljust(5), [round(float(20 * np.log10(np.sqrt((q ** 2).mean()) + 1e-9)), 1) for q in a5])

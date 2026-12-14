@@ -49,15 +49,31 @@ const Open: React.FC = () => {
   );
 };
 
-// ---- 5〜27.5秒: 2点を置く → AIに頼む → 上りを選んで立体表示にする
+// ---- 5〜30秒: 2点を置く → AIに頼む → 勾配の色と上り区間を見る → 立体表示にする
 const MA = A.marks, R = MA.route1, RP = MA.reply;
 const XA = (m: number) => m + 270; // 収録のコマ番号 → 動画のコマ番号
 const K23: Cam[] = [
   [0, 720, 405, 1], [30, 720, 405, 1], [70, 906, 318, 1.3], [MA.route0 - 20, 906, 318, 1.3], [MA.route0 + 26, 720, 405, 1],
   [300, 720, 405, 1], [340, 0, 810, 2.0], [MA.send + 6, 0, 810, 2.0], [MA.send + 44, 0, 562, 1.8], [R - 24, 0, 562, 1.8], [R + 16, 720, 405, 1],
   [RP + 2, 720, 405, 1], [RP + 38, 0, 580, 2.0], [900, 0, 580, 2.0],
-  [944, 906, 510, 1.35], [MA.photo - 20, 906, 510, 1.35], [MA.photo + 14, 906, 300, 1.35], [MA.turned + 4, 906, 300, 1.35], [MA.turned + 40, 720, 405, 1], [1420, 720, 405, 1],
+  // 標高の図に寄って勾配の色を見せ、上り区間の一覧へ移るときに画面全体へ戻す。上りを選ぶと地図が動くので、その間は止めておく
+  [944, A.data.profile.cx, 585, 1.8], [MA.hover - 30, A.data.profile.cx, 585, 1.8], [MA.hover - 2, 720, 405, 1],
+  [MA.photo - 36, 720, 405, 1], [MA.photo - 4, 906, 300, 1.35], [MA.turned + 4, 906, 300, 1.35], [MA.turned + 40, 720, 405, 1], [1600, 720, 405, 1],
 ];
+const CARD: React.CSSProperties = {position: 'absolute', boxSizing: 'border-box', background: 'rgba(255,255,255,.97)', borderRadius: 10, fontFamily: FONT, fontWeight: 700, color: C.ink, whiteSpace: 'nowrap', boxShadow: `0 14px 44px ${SHADOW(0.24)}`};
+const Chip: React.FC<{color: string; size: number}> = ({color, size}) => <span style={{display: 'inline-block', flex: 'none', width: size, height: size, borderRadius: size * 0.2, background: color, boxShadow: `inset 0 0 0 1.5px ${SHADOW(0.18)}`}} />;
+// 標高の図でカーソルを載せた地点の勾配。文と色は収録のときにアプリから控えたもの (tips: [コマ, 「10.3 km地点 / 標高 1,234 m / 勾配 12%」, 図の色])
+const GradeTip: React.FC<{x: number; y: number; p: number; tip: [number, string, string | null]}> = ({x, y, p, tip}) => {
+  const [at, , grade] = tip[1].split(' / ');
+  if (p <= 0 || !grade) return null;
+  return <div style={{...CARD, left: Math.max(20, x - 170), top: y, width: 340, height: 104, padding: '0 24px', display: 'flex', alignItems: 'center', gap: 18, opacity: p, transform: `translateY(${(1 - p) * 18}px)`}}>
+    <Chip color={tip[2] ?? '#fff'} size={52} />
+    <div>
+      <div style={{fontSize: 22, color: C.muted}}>{at}</div>
+      <div style={{fontSize: 44, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums'}}><span style={{fontSize: 28, marginRight: 12}}>{grade.split(' ')[0]}</span>{grade.split(' ')[1]}</div>
+    </div>
+  </div>;
+};
 const Delta: React.FC<{x: number; y: number; f: number; at: number; out: number; label: string; a: number; b: number; unit: string; digits?: number}> = ({x, y, f, at, out, label, a, b, unit, digits = 0}) => {
   const p = prog(f, at, at + 24), n = prog(f, at + 14, at + 62, inout), q = prog(f, out, out + 16);
   const s = (v: number) => v.toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
@@ -72,14 +88,15 @@ const Plan: React.FC = () => {
   const F = useCurrentFrame(), f = F - 270; const d = A.data; // 新しい線が出るコマを15.0秒に合わせる
   const notes = [d.notes[0] - 5, d.notes[1], d.notes[2] + 10, d.log.y + d.log.h - d.notes[1] - 6];
   const upBox = [d.climbs.x - 4, d.legend.y - 3, d.climbs.w + 6, d.climbs.y + d.climbs.h - d.legend.y + 4];
+  const tips = d.tips as [number, string, string | null][];
   return <>
     <Headline from={312} to={XA(MA.route0)}><Em>スタートとゴール</Em>を置くだけ</Headline>
     <Headline from={XA(MA.route0)} to={600}><Em>車の少ない道</Em>を選び、<Em>トンネル</Em>も避ける</Headline>
     <Headline from={600} to={XA(R)} note="応答の待ち時間は短縮しています" noteAt={[XA(MA.send) + 14, XA(R)]}>AIに<Em>言葉で頼む</Em></Headline>
     <Headline from={XA(R)} to={XA(RP)}><Em>峠</Em>を選んでルートを組み直す</Headline>
     <Headline from={XA(RP)} to={1200}><Em>走る前の注意点</Em>も教えてくれる</Headline>
-    <Headline from={1200} to={XA(MA.relief)}><Em>上りの区間</Em>と<Em>勾配</Em>が色で分かる</Headline>
-    <Headline from={XA(MA.relief)} to={1650}><Em>立体表示</Em>で地形ごと確かめる</Headline>
+    <Headline from={1200} to={XA(MA.photo)}><Em>上りの区間</Em>と<Em>勾配</Em>が色で分かる</Headline>
+    <Headline from={XA(MA.photo)} to={1800}><Em>立体表示</Em>で地形ごと確かめる</Headline>
     <AppWindow name="s2s3" meta={A} f={f} keys={K23} overlay={(px) => <>
       <Ring px={px} r={d.stat[3]} p={inOut(f, MA.route0 + 44, MA.route0 + 60, 296, 308)} />
       <Ring px={px} r={d.stat[5]} p={inOut(f, MA.route0 + 56, MA.route0 + 72, 296, 308)} />
@@ -99,32 +116,54 @@ const Plan: React.FC = () => {
           {u ? <><div style={{fontWeight: 700, fontSize: 28, color: C.muted}}>{a}</div><div style={{fontWeight: 700, fontSize: 58, lineHeight: 1.2}}>{b}<span style={{fontSize: 34, marginLeft: 8}}>{u}</span></div></> : <div style={{fontWeight: 700, fontSize: 40, height: '100%', display: 'flex', alignItems: 'center', whiteSpace: 'nowrap'}}>{a}{b}</div>}
         </div>;
       }) : null}
-      <Ring px={px} r={upBox} p={inOut(f, 936, 952, MA.climb + 40, MA.climb + 52)} pad={3} />
+      {/* 20〜22.5秒: 標高の図の上に、勾配の凡例と、カーソルを載せた地点の勾配を大きく出す */}
+      {f > 930 && f < MA.hover ? (() => {
+        const top = px([0, d.info.y])[1] - 124, tip = [...tips].reverse().find((t) => t[0] <= f) ?? tips[0];
+        const out = [MA.hover - 42, MA.hover - 30] as const, p = inOut(f, 950, 968, ...out);
+        return <>
+          <div style={{...CARD, right: 28, top, height: 104, padding: '0 30px', display: 'flex', alignItems: 'center', gap: 22, fontSize: 26, opacity: p, transform: `translateY(${(1 - p) * 18}px)`}}>
+            <span style={{color: C.muted}}>勾配</span>
+            {(d.grades as [string, string][]).map(([t, c]) => <span key={t} style={{display: 'flex', alignItems: 'center', gap: 10}}><Chip color={c} size={28} />{t}</span>)}
+          </div>
+          <GradeTip x={px([A.frames[Math.min(A.frames.length - 1, Math.round(f))][0], 0])[0]} y={top} p={inOut(f, MA.prof - 8, MA.prof + 8, ...out)} tip={tip} />
+        </>;
+      })() : null}
+      {/* 22.5〜25秒: 上り区間の一覧を囲み、選んだ行の値を大きく出す */}
+      <Ring px={px} r={upBox} p={inOut(f, MA.hover - 12, MA.hover + 4, MA.photo - 38, MA.photo - 26)} pad={3} />
+      {f > MA.climb && f < MA.photo ? (() => {
+        const [x] = px([d.map.x + 28, 0]), y = px([0, d.info.y])[1] - 148, p = inOut(f, MA.climb + 14, MA.climb + 34, MA.photo - 38, MA.photo - 26);
+        return <div style={{...CARD, left: x, top: y, height: 124, padding: '0 34px 0 30px', borderLeft: `12px solid ${C.orange}`, display: 'flex', alignItems: 'center', gap: 40, opacity: p, transform: `translateX(${(p - 1) * 60}px)`}}>
+          <div style={{fontSize: 34}}>{d.climbHead[0]}{d.climbCells[0]}</div>
+          {[2, 3, 4, 5].map((i) => <div key={i}><div style={{fontSize: 22, color: C.muted}}>{d.climbHead[i]}</div><div style={{fontSize: 40, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums'}}>{d.climbCells[i]}</div></div>)}
+        </div>;
+      })() : null}
     </>} />
     <Credit>{MAP_CREDIT}{F >= XA(MA.photo) ? ' ・ 写真と標高は国土地理院の地理院タイルを加工して作成' : ''}</Credit>
   </>;
 };
 
-// ---- 27.5〜35秒: スタートだけを置いて周回ルートの候補を作り、1本に決める
+// ---- 30〜37.5秒: スタートだけを置いて周回ルートの候補を作り、1本に決める
+const T5 = 1800; // 場面の始まり (動画のコマ)
 const ML = L.marks;
 const K5: Cam[] = [
   [0, 720, 405, 1], [ML.open + 2, 720, 405, 1], [ML.open + 28, L.data.dialog.cx, L.data.dialog.cy, 1.55], [ML.go + 10, L.data.dialog.cx, L.data.dialog.cy, 1.55],
   [ML.loops + 6, 600, 337, 1.2], [ML.decide - 6, 600, 337, 1.2], [ML.decide + 34, 720, 405, 1], [470, 720, 405, 1],
 ];
 const Loops: React.FC = () => {
-  const F = useCurrentFrame(), f = F - 1650; const d = L.data;
+  const F = useCurrentFrame(), f = F - T5; const d = L.data;
   const rows = [d.rows[0].box[0] - 2, d.rows[0].box[1] - 26, d.rows[0].box[2] + 4, d.rows[2].box[1] + d.rows[2].box[3] - d.rows[0].box[1] + 28];
   return <>
-    <Headline from={1650} to={1650 + ML.loops}><Em>スタート</Em>と<Em>距離の目安</Em>だけで</Headline>
-    <Headline from={1650 + ML.loops} to={2100}><Em>周回ルート</Em>の候補が出る</Headline>
-    <AppWindow name="s5" meta={L} f={f} keys={K5} style={{opacity: prog(F, 1650, 1658)}} overlay={(px) => <>
+    <Headline from={T5} to={T5 + ML.loops}><Em>スタート</Em>と<Em>距離の目安</Em>だけで</Headline>
+    <Headline from={T5 + ML.loops} to={T4}><Em>周回ルート</Em>の候補が出る</Headline>
+    <AppWindow name="s5" meta={L} f={f} keys={K5} style={{opacity: prog(F, T5, T5 + 8)}} overlay={(px) => <>
       <Ring px={px} r={rows} p={inOut(f, ML.loops + 10, ML.loops + 26, ML.pick2 - 14, ML.pick2 - 2)} pad={3} />
     </>} />
     <Credit>{MAP_CREDIT}</Credit>
   </>;
 };
 
-// ---- 35〜42.5秒: GPXを取り込んで一部だけ変える
+// ---- 37.5〜45秒: GPXを取り込んで一部だけ変える
+const T4 = 2250; // 場面の始まり (動画のコマ)
 const MB = B.marks;
 const K4: Cam[] = [
   [0, 720, 405, 1], [MB.import + 2, 720, 405, 1], [MB.import + 26, B.data.opendlg.cx, B.data.opendlg.cy, 1.5], [MB.gpx + 12, B.data.opendlg.cx, B.data.opendlg.cy, 1.5], [MB.gpx + 46, 720, 405, 1],
@@ -142,12 +181,12 @@ const FileCard: React.FC<{s?: number; style?: React.CSSProperties}> = ({s = 1, s
 const GR = 318; // 計算し直した線が出る、場面の中でのコマ
 const editFrame = (g: number) => g < 28 ? g * 2 : g < 95 ? 56 + (g - 28) * 74 / 67 : g < 139 ? 130 + (g - 95) * 1.5 : g < 348 ? 196 + (g - 139) : g < 405 ? 405 : g;
 const Edit: React.FC = () => {
-  const F = useCurrentFrame(), g = F - 2100, f = editFrame(g); const d = B.data, [, i1, , i3] = d.st1.wpIndex;
+  const F = useCurrentFrame(), g = F - T4, f = editFrame(g); const d = B.data, [, i1, , i3] = d.st1.wpIndex;
   const hl = 1 - prog(g, MB.view3d - 44, MB.view3d - 30);
   return <>
-    <Headline from={2100} to={2100 + 159}>もらった<Em>GPX</Em>を取り込んで</Headline>
-    <Headline from={2100 + 159} to={2560}><Em color={C.orange}>変えたい所だけ</Em>計算し直す</Headline>
-    <AppWindow name="s4" meta={B} f={f} keys={K4} style={{opacity: prog(F, 2100, 2108)}} overlay={(px, z) => <>
+    <Headline from={T4} to={T4 + 159}>もらった<Em>GPX</Em>を取り込んで</Headline>
+    <Headline from={T4 + 159} to={T4 + 460}><Em color={C.orange}>変えたい所だけ</Em>計算し直す</Headline>
+    <AppWindow name="s4" meta={B} f={f} keys={K4} style={{opacity: prog(F, T4, T4 + 8)}} overlay={(px, z) => <>
       {f > MB.gpx + 2 && f < MB.loaded + 16 ? (() => {
         const p = prog(f, MB.gpx + 4, MB.gpx + 30), q = prog(f, MB.loaded - 12, MB.loaded + 12, Easing.in(Easing.cubic)); const [x0, y0] = px([d.opengpx.cx, d.opengpx.cy]), [x1, y1] = [980, 400];
         return <FileCard style={{position: 'absolute', left: x0 + (x1 - x0) * p, top: y0 + (y1 - y0) * p, transform: `translate(-50%,-50%) scale(${(0.3 + 0.7 * p) * (1 + 0.35 * q)})`, opacity: Math.min(1, p * 2) * (1 - q)}} />;
@@ -163,17 +202,18 @@ const Edit: React.FC = () => {
   </>;
 };
 
-// ---- 42.5〜52.5秒: 3D
+// ---- 45〜52.5秒: 3D
 // 映像の名前、始まりと終わりのコマ、最後のコマ番号、映像の何コマ目から使うか
-const FLY: [string, number, number, number, number][] = [['f5a', 2550, 2775, 275, 0], ['f5b', 2775, 2963, 239, 20], ['f5c', 2963, 3181, 239, 0]];
+const TF = T4 + MB.view3d; // 「3D試走」を押すコマ
+const FLY: [string, number, number, number, number][] = [['f5a', TF + 2, 2940, 275, 0], ['f5b', 2940, 3181, 263, 0]];
 const Fly: React.FC = () => {
   const F = useCurrentFrame(); const cut = FLY.find((c) => F < c[2])!;
-  const p = prog(F, 2548, 2584, inout), q = prog(F, 3142, 3170, inout);
+  const p = prog(F, TF, TF + 36, inout), q = prog(F, 3142, 3170, inout);
   // ボタンの位置から画面全体へ広がり、終わりは窓の大きさへ戻る
   const k = WIN.w / 1440, v = B.data.view3d, l0 = WIN.x + v.x * k, t0 = WIN.y + v.y * k, r0 = 1920 - l0 - v.w * k, b0 = 1080 - t0 - v.h * k;
   const m = (a: number, z: number) => a * (1 - p) + z * q;
   const clip = `inset(${m(t0, WIN.y)}px ${m(r0, 160)}px ${m(b0, 1080 - WIN.y - WIN.h)}px ${m(l0, WIN.x)}px round ${10 * (1 - p) + WIN.r * q}px)`;
-  const t = prog(F, 2590, 2620), u = prog(F, 3128, 3142), w = prog(F, FLY[1][1] - 6, FLY[1][1] + 6, Easing.in(Easing.cubic)), v2 = prog(F, FLY[1][1] + 8, FLY[1][1] + 34); // 2本目の映像に替わる所でテロップも替える
+  const t = prog(F, TF + 42, TF + 72), u = prog(F, 3128, 3142), w = prog(F, FLY[1][1] - 6, FLY[1][1] + 6, Easing.in(Easing.cubic)), v2 = prog(F, FLY[1][1] + 8, FLY[1][1] + 34); // 2本目の映像に替わる所でテロップも替える
   return <AbsoluteFill style={{clipPath: clip, opacity: 1 - prog(F, 3164, 3180, inout)}}>
     <Shot name={cut[0]} f={F - cut[1] + cut[4]} last={cut[3]} />
     {/* 山や峠の名前が上から下へ流れてくるので、文字どうしが重ならないようテロップに地を敷く */}
@@ -244,11 +284,11 @@ export const Movie: React.FC = () => {
   return (
     <AbsoluteFill style={{background: C.bg}}>
       {f > 286 && f < 3320 ? <Background /> : null}
-      {f >= 288 && f < 1650 ? <Plan /> : null}
-      {f >= 1650 && f < 2100 ? <Loops /> : null}
-      {f >= 2100 && f < 2590 ? <Edit /> : null}
+      {f >= 288 && f < T5 ? <Plan /> : null}
+      {f >= T5 && f < T4 ? <Loops /> : null}
+      {f >= T4 && f < TF + 42 ? <Edit /> : null}
       {f >= 3140 && f < 3320 ? <Save /> : null}
-      {f >= 2548 && f < 3180 ? <Fly /> : null}
+      {f >= TF && f < 3180 ? <Fly /> : null}
       {f < 314 ? <AbsoluteFill style={{clipPath: `inset(${WIN.y * k}px ${160 * k}px ${28 * k}px ${160 * k}px round ${WIN.r * k}px)`, opacity: 1 - prog(f, 300, 314)}}><Open /></AbsoluteFill> : null}
       {f >= 3286 ? <End /> : null}
     </AbsoluteFill>
