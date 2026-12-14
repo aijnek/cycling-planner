@@ -52,7 +52,7 @@ S.mark('scrolled'); const p1 = await state(para); S.data('notes', p1.box); S.dat
 S.data('bubble', await S.box('.b.assistant')); S.data('log', await S.box('#log')); S.data('info', await S.box('#info')); S.data('summary', await S.box('#summary')); S.data('profile', await S.box('#profile')); S.data('chat', await S.box('#chat'));
 // ---- 20〜30秒: 標高の図で勾配の色を見せ、上り区間の一覧でいちばん大きい上りを選んでから、航空写真と立体表示に切り替える
 await S.until(15.2);
-const rows = await state(() => [...document.querySelectorAll('#climbrows tr')].map((r) => { const b = r.getBoundingClientRect(); return { cx: b.x + b.width * 0.42, cy: b.y + b.height / 2, box: [b.x, b.y, b.width, b.height], gain: +r.cells[3].textContent.replace(/[^\d]/g, ''), cells: [...r.cells].map((c) => c.textContent), text: r.innerText.replace(/\s+/g, ' ') }; }));
+const rows = await state(() => [...document.querySelectorAll('#climbrows tr')].map((r) => { const b = r.getBoundingClientRect(); return { cx: b.x + b.width * 0.085, cy: b.y + b.height / 2, box: [b.x, b.y, b.width, b.height], gain: +r.cells[3].textContent.replace(/[^\d]/g, ''), cells: [...r.cells].map((c) => c.textContent), text: r.innerText.replace(/\s+/g, ' ') }; }));
 const top = rows.reduce((a, r) => (r.gain > a.gain ? r : a));
 S.data('climbs', await S.box('#climbs')); S.data('climbRow', top.box); S.data('climbText', top.text); S.data('legend', await S.box('#legend')); console.log(top.text);
 // 動画に重ねる拡大表示のため、一覧の見出しと選ぶ行の値、勾配の凡例の文字と色を控える
