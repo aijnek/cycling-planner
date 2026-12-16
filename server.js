@@ -26,6 +26,12 @@ const MAX_TRACK_KM = 1000; // 取り込んだルートと、案内を作るル�
 class BadRequest extends Error {}
 class NoRoute extends Error {} // 地点の間をつなぐ経路がない
 class Busy extends Error {} // 混み合っていて、いまは受けられない
+class Unauthorized extends Error {} // ログインが要る
+
+// AIへの依頼に求めるログインと利用回数 (login.js)。COGNITO_USER_POOL_ID がなければ、ログインなしで使える
+const login = process.env.COGNITO_USER_POOL_ID ? await import("./login.js") : null;
+// ログインのトークンを入れるヘッダー。Authorizationは、限定公開の間の合言葉 (Basic認証) にブラウザが使うので使わない
+const TOKEN_HEADER = "x-user-token";
 
 // ---- 入力検証 (ブラウザとClaudeのツール入力の両方がここを通る) ----
 
@@ -1301,10 +1307,11 @@ async function chat(body, emit, signal) {
   return "試行回数の上限に達したため、途中の結果を反映しました。";
 }
 
+// 画面に出すエラー文。Claude APIのエラーの詳しい内容はサーバーの記録にだけ出す
 function apiErrorMessage(e) {
-  if (e instanceof Anthropic.AuthenticationError) return "ANTHROPIC_API_KEYが無効です。.envを確認してください。";
-  if (e instanceof Anthropic.RateLimitError) return "Claude APIのレート制限に達しました。少し待って再度お試しください。";
-  if (e instanceof Anthropic.APIError) return `Claude APIエラー (${e.status ?? "接続失敗"}): ${e.message}`;
+  if (e instanceof Anthropic.AuthenticationError && !endpoint) return "ANTHROPIC_API_KEYが無効です。.envを確認してください。"; // 手元で動かしているとき
+  if (e instanceof Anthropic.RateLimitError) return "AIが混み合っています。少し待ってからやり直してください。";
+  if (e instanceof Anthropic.APIError) return "AIに接続できませんでした。少し待ってからやり直してください。";
   return e.message;
 }
 
@@ -1370,8 +1377,21 @@ const server = http.createServer(async (req, res) => {
     } else if (req.method === "POST" && req.url === "/api/reverse-geocode") {
       const [point] = normPoints([await readJson(req)], 1, 1);
       json(200, { name: await reverseGeocode(point) });
+    } else if (req.method === "GET" && req.url === "/api/session") {
+      // 画面が、ログインが要るかどうかと今月の利用回数を知るために呼ぶ
+      const user = login && await login.userOf(req.headers[TOKEN_HEADER]);
+      // 回数を読めなくても、ログインしているかどうかは返す
+      const used = user ? await login.usedBy(user).catch((e) => (console.error(e), null)) : null;
+      json(200, {
+        login: login?.config ?? null,
+        signedIn: !!user,
+        usage: used === null ? null : { used, limit: login.LIMIT },
+      });
     } else if (req.method === "POST" && req.url === "/api/chat") {
       const body = await readJson(req);
+      const user = login && await login.userOf(req.headers[TOKEN_HEADER]);
+      if (login && !user) throw new Unauthorized("ログインが必要です");
+      const used = login && await login.useOnce(user); // 上限に達していればここで断る
       // 1行1JSONで途中経過を流す
       res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
       const emit = (obj) => res.write(JSON.stringify(obj) + "\n");
@@ -1380,12 +1400,14 @@ const server = http.createServer(async (req, res) => {
       // 接続が切れたら、AIとのやりとりと計算をやめる
       const gone = new AbortController();
       res.on("close", () => gone.abort());
+      if (login) emit({ type: "usage", used, limit: login.LIMIT });
       try {
         emit({ type: "done", reply: await chat(body, emit, gone.signal) });
       } catch (e) {
         if (!gone.signal.aborted) {
           console.error(e);
           emit({ type: "error", message: apiErrorMessage(e) });
+          if (login) await login.giveBack(user).catch(console.error); // 失敗した依頼は回数に数えない
         }
       } finally {
         clearInterval(beat);
@@ -1395,7 +1417,8 @@ const server = http.createServer(async (req, res) => {
       json(404, { error: "not found" });
     }
   } catch (e) {
-    const status = e instanceof BadRequest ? 400 : e instanceof Busy ? 503 : 502;
+    const status = e instanceof BadRequest ? 400 : e instanceof Unauthorized ? 401
+      : login && e instanceof login.LimitReached ? 429 : e instanceof Busy ? 503 : 502;
     if (status === 502) console.error(e);
     if (!res.headersSent) json(status, { error: e.message });
     else res.end();

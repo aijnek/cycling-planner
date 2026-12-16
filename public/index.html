@@ -115,6 +115,10 @@
   .b.assistant { align-self: flex-start; border: 1px solid var(--border); background: var(--surface); border-bottom-left-radius: var(--radius-xs); }
   .b.steps { align-self: flex-start; color: var(--muted); font-size: 12.5px; padding: 0 2px; }
   .b.error { align-self: flex-start; color: var(--danger); background: var(--danger-soft); }
+  #compose[hidden], #usage[hidden] { display: none; } /* displayを指定した要素は、hidden属性だけでは消えない */
+  #loginbox p { margin: 0 0 8px; color: var(--muted); }
+  #usage { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
+  #usage button { border: 0; padding: 0; background: none; color: var(--text-link); text-decoration: underline; }
   .b.error .retry { display: block; margin-top: 6px; padding: 2px 10px; font-size: 12.5px; color: var(--ink); }
   .b.sources { align-self: flex-start; font-size: 12.5px; padding: 0 2px; display: grid; gap: 2px; }
   .b.sources a { color: var(--text-link); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -283,10 +287,15 @@
     <h2>AIにルート調整を依頼</h2>
     <div id="log" role="log" aria-live="polite"></div>
     <div id="pins"></div>
+    <div id="loginbox" hidden>
+      <p>AIへの依頼は、ログインすると使えます。</p>
+      <button id="loginbtn" class="primary">Googleアカウントでログイン</button>
+    </div>
     <div id="compose">
       <textarea id="msg" rows="2" aria-label="AIへの依頼" placeholder="例: 獲得標高が1,500mくらいになるようにして / 経由地2を外して / マークAは避けて"></textarea>
       <button id="send">送信</button>
     </div>
+    <p id="usage" hidden><span></span><button id="logout">ログアウト</button></p>
   </div>
   <div id="wsplit" class="split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="サイドパネルの幅"></div>
 </aside>
@@ -2051,6 +2060,124 @@ async function openMyRoute(name) {
   openKept(s);
 }
 
+// ---- ログイン ----
+
+// AIへの依頼だけ、ログインが要る。ログインはCognitoの画面 (Googleログイン) で行い、受け取ったアクセストークンを依頼に付ける。
+// サーバーがログインを求めない設定 (手元での開発) では、ログインの案内を出さず、そのまま依頼できる
+const AUTH_KEY = "cycling-planner-auth";
+const TOKEN_HEADER = "X-User-Token";
+let login = null; // サーバーから受け取るログイン先 {domain, clientId}。ログインが要らなければnull
+let auth = null;  // {access, refresh, exp}: アクセストークン、更新用のトークン、アクセストークンの期限 (ミリ秒)
+let usage = null; // {used, limit}: 今月AIへ依頼した回数と上限
+try { auth = JSON.parse(localStorage.getItem(AUTH_KEY)); } catch {}
+
+const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const redirectUri = () => `${location.origin}/`;
+
+function setAuth(a) {
+  auth = a;
+  try {
+    if (a) localStorage.setItem(AUTH_KEY, JSON.stringify(a));
+    else localStorage.removeItem(AUTH_KEY);
+  } catch {} // 残せなくても、開いている間は使える
+}
+
+function signOut() {
+  setAuth(null);
+  usage = null;
+  drawLogin();
+}
+
+// ログインの案内、依頼の入力欄、残りの回数の表示を、いまの状態に合わせる
+function drawLogin() {
+  const needed = login && !auth;
+  $("loginbox").hidden = !needed;
+  $("compose").hidden = !!needed;
+  $("usage").hidden = !(login && auth && usage);
+  if (usage) $("usage").firstChild.textContent = `今月の残り ${Math.max(0, usage.limit - usage.used)}回`;
+}
+
+// Cognitoのトークンの窓口に問い合わせる。失敗したらnull
+async function askToken(params) {
+  try {
+    const r = await fetch(`https://${login.domain}/oauth2/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: login.clientId, ...params }),
+    });
+    if (!r.ok) return null;
+    const t = await r.json();
+    return { access: t.access_token, refresh: t.refresh_token ?? params.refresh_token, exp: Date.now() + t.expires_in * 1000 };
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
+}
+
+// 依頼に付けるアクセストークン。期限が近ければ更新する。ログインしていなければnull
+async function accessToken() {
+  if (!auth) return null;
+  if (login && auth.exp - Date.now() < 60_000) {
+    const fresh = auth.refresh && await askToken({ grant_type: "refresh_token", refresh_token: auth.refresh });
+    if (fresh) setAuth(fresh);
+    else signOut();
+  }
+  return auth?.access ?? null;
+}
+
+// ログインの画面へ移る。戻ってきたときに照合する値 (PKCEのverifierとstate) は、このタブの中に置く。
+// 作業中のルートはブラウザに残っているので、戻ってきたときに続きから始められる
+async function startLogin() {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const state = base64url(crypto.getRandomValues(new Uint8Array(16)));
+  const challenge = base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  sessionStorage.setItem(AUTH_KEY, JSON.stringify({ verifier, state }));
+  location.assign(`https://${login.domain}/oauth2/authorize?${new URLSearchParams({
+    response_type: "code", client_id: login.clientId, redirect_uri: redirectUri(), scope: "openid", identity_provider: "Google",
+    code_challenge: challenge, code_challenge_method: "S256", state,
+  })}`);
+}
+
+// ログインの画面から戻ってきたとき (URLにcodeが付いている) に、トークンを受け取る
+async function finishLogin() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("code") && !q.has("error")) return;
+  window.history.replaceState(null, "", location.pathname); // codeをURLに残さない (historyという名前はAIとの会話に使っている)
+  let sent = null;
+  try { sent = JSON.parse(sessionStorage.getItem(AUTH_KEY)); sessionStorage.removeItem(AUTH_KEY); } catch {}
+  const fresh = q.has("code") && sent && sent.state === q.get("state")
+    && await askToken({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: redirectUri(), code_verifier: sent.verifier });
+  if (fresh) setAuth(fresh);
+  else bubble("error", "ログインできませんでした。もう一度お試しください。");
+  $("tabs").querySelector("[data-tab=chat]").click(); // 狭い画面では、ログインを始めたAIのタブに戻す
+}
+
+// ログインが要るかどうかと、今月の利用回数をサーバーに聞く
+async function loadSession() {
+  try {
+    const ask = async () => {
+      const token = await accessToken();
+      return (await fetch("/api/session", { headers: token ? { [TOKEN_HEADER]: token } : {} })).json();
+    };
+    let s = await ask();
+    login = s.login;
+    // 開いた直後はログイン先を知らず、期限の切れたトークンを更新できない。ログイン先が分かってから、もう一度聞く
+    if (login && auth && !s.signedIn) s = await ask();
+    usage = s.usage;
+    if (login && auth && !s.signedIn) setAuth(null); // トークンが通らなかった
+  } catch (e) {
+    console.error(e); // 聞けなければ、ログインの案内を出さないままにする。依頼するとサーバーが断る
+  }
+  drawLogin();
+}
+
+$("loginbtn").onclick = startLogin;
+$("logout").onclick = () => {
+  signOut();
+  // Cognitoの側のログインも終わらせる
+  location.assign(`https://${login.domain}/logout?${new URLSearchParams({ client_id: login.clientId, logout_uri: redirectUri() })}`);
+};
+
 // ---- AIへの依頼 ----
 
 function bubble(cls, text) {
@@ -2092,6 +2219,9 @@ async function send(retry) {
   const onEvent = (ev) => {
     if (ev.type === "sources") {
       sources = ev.sources;
+    } else if (ev.type === "usage") {
+      usage = ev;
+      drawLogin();
     } else if (ev.type === "step") {
       steps.textContent += `\n${ev.text}`;
     } else if (ev.type === "plan") {
@@ -2137,9 +2267,10 @@ async function send(retry) {
   };
 
   try {
+    const token = await accessToken();
     const r = await fetch("/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(token && { [TOKEN_HEADER]: token }) },
       body: JSON.stringify({
         messages: history,
         points: entries().map((e) => ({ ...e.p, label: e.label })),
@@ -2151,7 +2282,11 @@ async function send(retry) {
         stats: route?.stats ?? null,
       }),
     });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "AIに依頼できませんでした。");
+    if (!r.ok) {
+      const e = new Error((await r.json().catch(() => ({}))).error || "AIに依頼できませんでした。");
+      e.status = r.status;
+      throw e;
+    }
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = "";
     for (;;) {
@@ -2166,12 +2301,17 @@ async function send(retry) {
     history.pop(); // 失敗した依頼は会話履歴に残さない
     // 通信が切れたときはブラウザの英語のエラー文になるので、言い換える
     const failed = bubble("error", e instanceof TypeError ? "通信が途中で切れました。" : e.message);
-    // 同じ依頼をもう一度送れるようにする。途中まで変わったルートはそのまま引き継ぐ
-    const again = document.createElement("button");
-    again.className = "retry";
-    again.textContent = "もう一度送る";
-    again.onclick = () => { failed.remove(); send(text); };
-    failed.append(again);
+    if (e.status === 401) {
+      signOut(); // ログインが切れていた。ログインの案内に戻す
+    } else if (e.status !== 429) { // 今月の上限に達したときは、送り直しても通らない
+      // 同じ依頼をもう一度送れるようにする。途中まで変わったルートはそのまま引き継ぐ
+      const again = document.createElement("button");
+      again.className = "retry";
+      again.textContent = "もう一度送る";
+      again.onclick = () => { failed.remove(); send(text); };
+      failed.append(again);
+    }
+    loadSession(); // 失敗した依頼は回数に数えないので、残りの回数を取り直す
   }
   busy = false;
   $("send").disabled = false;
@@ -2228,6 +2368,12 @@ splitter($("msplit"), "map", $("map"), false, 1, 120, () => innerHeight * 0.7);
 
 draw();
 restoreWork();
+// ログインの画面から戻ってきたときは、先にサーバーの設定を聞いてからトークンを受け取る
+loadSession().then(async () => {
+  if (!login) return;
+  await finishLogin();
+  if (auth && !usage) loadSession();
+});
 </script>
 </body>
 </html>
