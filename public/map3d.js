@@ -75,7 +75,7 @@ export function createMap3d(el, { center, zoom, photo, nogoRadius, onHover, onFi
     style: {
       version: 8,
       sources: {
-        street: { type: "raster", tileSize: 256, maxzoom: 19, tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"] },
+        street: { type: "raster", tileSize: 256, maxzoom: 18, tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"] }, // 2Dの地図と同じ淡色地図
         photo: PHOTO_SOURCE,
         dem: DEM_SOURCE,
         shade: DEM_SOURCE, // 陰影は地形と別に読む。同じソースを共有すると陰影が粗くなる

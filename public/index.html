@@ -400,14 +400,18 @@ const fmt = (n) => n.toLocaleString("ja-JP");
 // Shift+ドラッグで囲んだ範囲に拡大する (LeafletのboxZoom)。ふつうのドラッグは地図の移動とルートの編集に使う
 const map = L.map("map", { doubleClickZoom: false, zoomControl: false }).setView([35.72, 139.25], 11);
 L.control.zoom({ zoomInTitle: "拡大 (Shift+ドラッグで囲んだ範囲を拡大)", zoomOutTitle: "縮小" }).addTo(map);
-const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+// 地図と航空写真は国土地理院のタイル。出典には地理院タイル一覧へのリンクを付ける。
+// 地図は淡色地図にする。色が薄いので、道路の種類で塗り分けたルートの線を見分けやすい
+const GSI_CREDIT = '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>';
+const street = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+  maxNativeZoom: 18,
   maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  attribution: GSI_CREDIT,
 }).addTo(map);
 const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
   maxNativeZoom: 18,
   maxZoom: 19,
-  attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>',
+  attribution: GSI_CREDIT,
 });
 // 立体表示の切り替えは、地図と航空写真の切り替えと同じ枠に入れる。Leafletの重ねるレイヤーの欄を使い、中身のないレイヤーの出し入れで切り替えを受け取る
 const relief = L.layerGroup();
@@ -442,7 +446,9 @@ poiToggle.firstChild.onchange = (e) => {
   else pois.remove();
   draw3d();
 };
-map.attributionControl.addAttribution('routing: <a href="https://brouter.de">BRouter</a>');
+// 経路、補給・休憩地点、場所の検索はOpenStreetMapのデータによる
+map.attributionControl.addAttribution('経路と地点: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors、<a href="https://brouter.de">BRouter</a>');
+map.attributionControl.addAttribution('<a href="/credits.html" target="_blank">出典の詳細</a>');
 // 狭い画面で地図の下に出す内容を切り替える
 $("tabs").onclick = (e) => {
   const tab = e.target.dataset.tab;
@@ -502,8 +508,7 @@ view3dControl.addTo(map);
 // 立体表示の地図 (map3d.js) とMapLibreは、最初に切り替えたときに読み込む
 let three = null;  // 立体表示の地図 (map3d.jsのcreateMap3dの結果)
 let in3d = false;  // 立体表示にしている間はtrue
-const LEAFLET_CREDIT = map.attributionControl.options.prefix;
-const TERRAIN_CREDIT = photo.options.attribution; // 地形は国土地理院の標高タイル。航空写真と同じ表記にして、出典の欄に重ねて出さない
+const LEAFLET_CREDIT = map.attributionControl.options.prefix; // 地形 (国土地理院の標高タイル) の出典は、地図と航空写真の出典と同じ
 
 let loading3d = false;
 
@@ -543,13 +548,13 @@ async function sync3d() {
     const c = map.getCenter();
     $("map3d").hidden = false;
     three.enter([c.lat, c.lng], map.getZoom());
-    map.attributionControl.setPrefix('<a href="https://maplibre.org/">MapLibre</a>').addAttribution(TERRAIN_CREDIT);
+    map.attributionControl.setPrefix('<a href="https://maplibre.org/">MapLibre</a>');
   } else {
     // 立体表示で動かした中心と縮尺を2Dの地図に引き継ぐ
     const v = three.view();
     map.setView(v.center, Math.round(v.zoom), { animate: false });
     $("map3d").hidden = true;
-    map.attributionControl.setPrefix(LEAFLET_CREDIT).removeAttribution(TERRAIN_CREDIT);
+    map.attributionControl.setPrefix(LEAFLET_CREDIT);
   }
   document.body.classList.toggle("in3d", in3d);
   draw();

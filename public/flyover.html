@@ -432,7 +432,10 @@ const map = new maplibregl.Map({
   zoom: 14,
   pitch: 60,
   maxPitch: 85,
-  attributionControl: { compact: false },
+  attributionControl: {
+    compact: false,
+    customAttribution: '経路と地点: &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors、<a href="https://brouter.de" target="_blank">BRouter</a>、<a href="/credits.html" target="_blank">出典の詳細</a>',
+  },
   style: {
     version: 8,
     sources: {
