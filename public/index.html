@@ -1153,6 +1153,23 @@ function setStatus(text, isError = false) {
   $("status").className = isError ? "err" : "";
 }
 
+// ---- サーバーの応答 ----
+
+// 制限にかかったときやサービスを止めているときは、サーバーの手前 (CloudFrontなど) がJSONではない応答を返す。そのときに出す文面
+const DOWN_MESSAGES = {
+  403: "短い時間に操作が続いたため、一時的に受け付けを止めています。数分待ってからやり直してください。",
+  429: "アクセスが集中しているか、サービスを一時的に止めています。しばらくしてからやり直してください。",
+};
+
+// 応答をJSONとして読む。失敗の応答なら、画面に出す文面を持ったErrorにする
+async function answer(r) {
+  const j = await r.json().catch(() => null);
+  if (r.ok && j) return j;
+  const e = new Error((typeof j?.error === "string" && j.error) || DOWN_MESSAGES[r.status] || "サーバーから応答がありませんでした。少し待ってからやり直してください。");
+  e.status = r.status;
+  throw e;
+}
+
 // ---- ルート編集 ----
 
 // noteは計算が終わったときに地図の上に出す文。thenは新しいルートを表示したあとに呼ぶ関数
@@ -1173,9 +1190,8 @@ async function reroute(note = "", then) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ waypoints: [start, ...vias, goal], prefs, nogos, track: usedTrack(), reversed: trackReversed }),
     });
-    const j = await r.json();
+    const j = await answer(r);
     if (seq !== routeSeq) return;
-    if (!r.ok) throw new Error(j.error);
     route = j;
     if (j.waypoints) setPoints(j.waypoints); // 取り込んだルートとの接続点はサーバーが調整する
     nogos = j.nogos; // 地点に近すぎる通らない場所はサーバーが外す
@@ -1487,8 +1503,7 @@ $("search").onsubmit = async (e) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query }),
     });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error);
+    const j = await answer(r);
     if (!j.results.length) return note("見つかりませんでした。");
     const show = (res, open = true) => {
       const at = L.latLng(res.lat, res.lon);
@@ -1646,9 +1661,8 @@ $("loopform").onsubmit = async (e) => {
       // 取り込んだルートの上の位置 (at) は送らない。候補は取り込んだルートを使わない
       body: JSON.stringify({ start: { lat: start.lat, lon: start.lon, name: start.name }, distance_km: km, ascent_m: ascent, direction: dir, prefs, nogos }),
     });
-    const j = await r.json();
+    const j = await answer(r);
     if (seq !== loopSeq) return;
-    if (!r.ok) throw new Error(j.error);
     $("loopdlg").close();
     loops = j.candidates;
     showLoop(loops[0]);
@@ -2282,11 +2296,7 @@ async function send(retry) {
         stats: route?.stats ?? null,
       }),
     });
-    if (!r.ok) {
-      const e = new Error((await r.json().catch(() => ({}))).error || "AIに依頼できませんでした。");
-      e.status = r.status;
-      throw e;
-    }
+    if (!r.ok) await answer(r); // 失敗の応答はここでErrorになる
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = "";
     for (;;) {

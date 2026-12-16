@@ -110,8 +110,9 @@ async function loadRoute() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ waypoints, prefs: { traffic: "very_low", avoid_tunnels: true }, nogos: [] }),
       });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error);
+      // 制限にかかったときやサービスを止めているときは、JSONではない応答が返る
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j) throw new Error(j?.error || (r.status === 403 ? "短い時間に操作が続いたため、一時的に受け付けを止めています" : r.status === 429 ? "サービスを一時的に止めています" : "サーバーから応答がありませんでした"));
       return { name: q.get("name") || `${j.stats.distance_km} km`, coords: j.coords, road: j.road, pois: j.pois, eleSource: j.ele_source };
     } catch (e) {
       loadError = `指定した地点のルートを計算できませんでした（${e.message}）。代わりに下のルートを表示しています。`;
