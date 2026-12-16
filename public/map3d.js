@@ -1,6 +1,6 @@
 // メイン画面 (index.html) の立体表示。Leafletの地図と同じ場所に重ねるMapLibreの地図で、ルートと地点を表示だけする。
 // 斜めから見た地図ではクリックした位置と座標の対応が奥ほど粗くなるので、ルートの編集は2Dの地図で行う
-import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
+import * as maplibregl from "/vendor/maplibre-gl/maplibre-gl.mjs";
 import { roadStyle, POI_KINDS, poiHtml } from "/route-view.js";
 import { addGsiDemProtocol, PHOTO_SOURCE, DEM_SOURCE, EXAGGERATION, SKY } from "/terrain.js";
 
@@ -8,7 +8,7 @@ import { addGsiDemProtocol, PHOTO_SOURCE, DEM_SOURCE, EXAGGERATION, SKY } from "
 await new Promise((done) => {
   const css = document.createElement("link");
   css.rel = "stylesheet";
-  css.href = "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css";
+  css.href = "/vendor/maplibre-gl/maplibre-gl.css";
   css.onload = css.onerror = done;
   document.head.append(css);
 });

@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/kan.css">
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css">
-<script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
+<link rel="stylesheet" href="/vendor/maplibre-gl/maplibre-gl.css">
+<script src="/vendor/pmtiles/pmtiles.js"></script>
 <style>
   /* 色、文字、余白は kan.css (KAN design system) の変数を使う */
   html, body { margin: 0; height: 100%; font: 14px/1.5 var(--font-body); color: var(--text-body); }
@@ -89,7 +89,7 @@
   </div>
 </div>
 <script type="module">
-import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
+import * as maplibregl from "/vendor/maplibre-gl/maplibre-gl.mjs";
 import { profileOf, drawProfile, gradeAt, GRADE_LEGEND, roadStyle, roadLegendRows, POI_KINDS, poiHtml } from "/route-view.js";
 import { addGsiDemProtocol, demMeters, GSI, PHOTO_SOURCE, DEM_SOURCE, EXAGGERATION, SKY } from "/terrain.js";
 

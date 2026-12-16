@@ -1,12 +1,18 @@
 import http from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { extname } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { analyze } from "./grade.js";
+import { analyze } from "./public/grade.js";
 import { gsiElevation } from "./gsi.js";
 
-const PORT = Number(process.env.PORT) || 5173;
-const BROUTER = "http://localhost:17777/brouter"; // compose.yaml のBRouterコンテナ
+// 待ち受けるアドレス。Lambda Web Functions は AWS_LAMBDA_HTTP_ENDPOINT に "host:port" の形で渡してくる。
+// それ以外では HOST と PORT で変えられる。APIキーを使うエンドポイントがあるので、既定では外部から接続させない
+const endpoint = process.env.AWS_LAMBDA_HTTP_ENDPOINT;
+const HOST = endpoint ? endpoint.slice(0, endpoint.lastIndexOf(":")) : process.env.HOST || "127.0.0.1";
+const PORT = Number(endpoint ? endpoint.slice(endpoint.lastIndexOf(":") + 1) : process.env.PORT) || 5173;
+// BRouterの接続先。既定は compose.yaml のBRouterコンテナ
+const BROUTER = process.env.BROUTER_URL || "http://localhost:17777/brouter";
 const client = new Anthropic();
 // AIのモデル。環境変数で差し替えられる
 const MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
@@ -83,7 +89,9 @@ async function askBrouter(points, query) {
     headers: { "Accept-Encoding": "identity" },
   }).catch((e) => {
     if (e.cause?.code === "ECONNREFUSED") {
-      throw new Error("BRouterに接続できません。docker compose up -d で起動してください");
+      throw new Error(process.env.BROUTER_URL
+        ? "経路を計算するサーバーに接続できません。しばらくしてからやり直してください"
+        : "BRouterに接続できません。docker compose up -d で起動してください");
     }
     throw e;
   });
@@ -1263,27 +1271,35 @@ async function readJson(req, max = 1_000_000) {
   }
 }
 
+// 画面のファイルは public/ にまとめてあり、公開時はそのままS3に置いてCloudFrontから配信する。手元ではこのサーバーが配信する
+const PUBLIC = new URL("./public/", import.meta.url);
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".png": "image/png",
+};
+// 拡張子のないURLで開くページ。公開時はCloudFront側で同じ置き換えをする
+const PAGES = { "/": "/index.html", "/flyover": "/flyover.html" };
+
+// public/ のファイルを返す。該当するファイルがなければnull
+async function publicFile(pathname) {
+  const path = PAGES[pathname] ?? pathname;
+  const file = new URL(`.${path}`, PUBLIC);
+  const type = TYPES[extname(path)];
+  if (!type || !file.pathname.startsWith(PUBLIC.pathname)) return null; // public/ の外は返さない
+  const body = await readFile(file).catch(() => null);
+  return body && { type, body };
+}
+
 const server = http.createServer(async (req, res) => {
   const json = (status, obj) => {
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(obj));
   };
   try {
-    if (req.method === "GET" && req.url === "/") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(await readFile(new URL("./index.html", import.meta.url)));
-    } else if (req.method === "GET" && req.url.split("?")[0] === "/flyover") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(await readFile(new URL("./flyover.html", import.meta.url)));
-    } else if (req.method === "GET" && ["/fit.js", "/grade.js", "/route-view.js", "/terrain.js", "/map3d.js", "/store.js"].includes(req.url)) {
-      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
-      res.end(await readFile(new URL(`.${req.url}`, import.meta.url)));
-    } else if (req.method === "GET" && req.url === "/kan.css") {
-      res.writeHead(200, { "Content-Type": "text/css; charset=utf-8" });
-      res.end(await readFile(new URL("./kan.css", import.meta.url)));
-    } else if (req.method === "GET" && req.url === "/flyover/sample.json") {
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(await readFile(new URL("./flyover/sample.json", import.meta.url)));
+    const file = req.method === "GET" ? await publicFile(req.url.split("?")[0]) : null;
+    if (file) {
+      res.writeHead(200, { "Content-Type": file.type });
+      res.end(file.body);
     } else if (req.method === "POST" && req.url === "/api/route") {
       const body = await readJson(req);
       json(200, await planRoute(normPoints(body.waypoints, 2, 40), normPrefs(body.prefs), normPoints(body.nogos ?? [], 0, 20), normTrack(body.track), body.reversed === true));
@@ -1323,5 +1339,4 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// APIキーを使うエンドポイントがあるので、外部からは接続させない
-server.listen(PORT, "127.0.0.1", () => console.log(`http://localhost:${PORT}`));
+server.listen(PORT, HOST, () => console.log(`http://${HOST === "127.0.0.1" ? "localhost" : HOST}:${PORT}`));
