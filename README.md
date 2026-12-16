@@ -82,7 +82,10 @@ npm start
 |---|---|---|
 | `PORT`, `HOST` | 待ち受けるポートとアドレス。Lambda Web Functions では `AWS_LAMBDA_HTTP_ENDPOINT` の値を使い、この2つは見ない | `5173`, `127.0.0.1` |
 | `BROUTER_URL` | BRouterの接続先 | `http://localhost:17777/brouter` |
+| `BROUTER_AUTH` | `iam` にすると、BRouterへの要求にAWSの署名（SigV4）を付ける。BRouterをLambdaの関数URL（AWS_IAM認証）に置いたときに使う | なし（署名を付けない） |
 | `CLAUDE_MODEL` | AIのモデル | `claude-sonnet-5-5` |
+| `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID` | 設定すると、APIキーを使わず、AWSの実行ロールでClaudeに認証する（Workload Identity Federation）。Claude Consoleで作ったルールのIDと組織のID | なし（`ANTHROPIC_API_KEY` を使う） |
+| `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` | 上の認証で使うサービスアカウントのIDと、ワークスペースのID。ワークスペースは、ルールが複数のワークスペースを対象にしているときに指定する | なし |
 | `NOMINATIM_URL` | 場所の検索に使うNominatimのURL。`off` にするとNominatimを使わず、国土地理院の住所検索だけにする | `https://nominatim.openstreetmap.org` |
 | `GEOCODER_USER_AGENT` | 場所の検索で名乗るUser-Agent | `cycling-planner (https://github.com/aijnek/cycling-planner)` |
 | `MAX_ROUTE_KM` | 1回の計算で受け付ける、地点の間の直線距離の合計（km） | `300` |
@@ -93,6 +96,8 @@ npm start
 
 ログインを求める設定では、ルートを引く、書き出す、3D試走で見るといった操作はログインなしで使え、AIへの依頼だけがログインの対象になります。ログインはCognitoの画面（Googleログイン）で行い、サーバーはアクセストークンに入っている利用者ごとの固定のIDだけを使います。氏名やメールアドレスは受け取りません。利用回数は、DynamoDBのテーブル（パーティションキー `user`、ソートキー `item`、どちらも文字列。`expires` をTTLに指定）に、利用者と月ごとに1件ずつ置きます。Cognitoのアプリクライアントは、シークレットなしで、認可コードとPKCEを使う設定にし、コールバックとサインアウトのURLにアプリのURL（末尾は `/`）を登録します。
 
+`ANTHROPIC_FEDERATION_RULE_ID` を設定すると、サーバーはAWSのSTS（`GetWebIdentityToken`）から受け取った署名付きのトークンをAnthropicの短期間のアクセストークンに交換して使い、`ANTHROPIC_API_KEY` は使いません。実行ロールには `sts:GetWebIdentityToken` の許可が、`BROUTER_AUTH=iam` のときは関数URLを呼ぶ許可（`lambda:InvokeFunctionUrl`）が要ります。
+
 画面のファイルは `public/` にまとめてあります。手元ではサーバーが配信し、公開するときは `public/` の中身をそのまま静的ファイルの置き場（S3など）に置いて、`/api/` 以下だけをサーバーに渡します。`/` は `index.html`、`/flyover` は `flyover.html` を返すように、配信側で設定します。
 
 ## 構成
@@ -102,6 +107,7 @@ npm start
 | `server.js` | APIサーバー。経路計算の中継、周回ルートの候補の作成、曲がり角の案内の作成、場所の検索、Claudeとのやり取り。手元では `public/` の配信もする |
 | `gsi.js` | ルートの標高を国土地理院の標高タイルで取り直す（サーバーで使う） |
 | `login.js` | AIへの依頼に求めるログインの確認と、利用回数の記録（サーバーで、ログインを求める設定のときだけ使う） |
+| `aws.js` | APIキーを使わないClaudeの認証と、BRouterへの要求の署名（サーバーで、AWSに置く設定のときだけ使う） |
 | `public/` | 画面のファイル。以下はこの中にある |
 | `index.html` | 画面（Leaflet） |
 | `map3d.js` | メイン画面の立体表示（MapLibre GL JS）。最初に切り替えたときに読み込む |

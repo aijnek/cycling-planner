@@ -13,7 +13,13 @@ const HOST = endpoint ? endpoint.slice(0, endpoint.lastIndexOf(":")) : process.e
 const PORT = Number(endpoint ? endpoint.slice(endpoint.lastIndexOf(":") + 1) : process.env.PORT) || 5173;
 // BRouterの接続先。既定は compose.yaml のBRouterコンテナ
 const BROUTER = process.env.BROUTER_URL || "http://localhost:17777/brouter";
-const client = new Anthropic();
+// AWSに置いたときだけ使う部分 (aws.js)。手元ではAWSのSDKを読み込まない
+const aws = process.env.ANTHROPIC_FEDERATION_RULE_ID || process.env.BROUTER_AUTH === "iam" ? await import("./aws.js") : null;
+// BRouterをLambdaの関数URL (AWS_IAM認証) に置いたときは、BROUTER_AUTH=iam で要求に署名を付ける
+const brouterFetch = process.env.BROUTER_AUTH === "iam" ? aws.signer(BROUTER) : fetch;
+// Claudeの認証。ANTHROPIC_FEDERATION_RULE_ID があれば、APIキーを置かずにAWSの実行ロールで認証する
+// (Workload Identity Federation。このとき ANTHROPIC_API_KEY は使わない)。なければ ANTHROPIC_API_KEY を使う
+const client = new Anthropic(process.env.ANTHROPIC_FEDERATION_RULE_ID ? { credentials: aws.claudeCredentials() } : {});
 // AIのモデル。環境変数で差し替えられる
 const MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 // 峠と林道、補給・休憩地点の一覧 (features/build.sh で作る)。無い場合は find_features とルート沿いの地点の表示が使えない
@@ -96,7 +102,7 @@ const NOGO_RADIUS_M = 50;
 // BRouterに経路を問い合わせる。経路がなければNoRouteを返し、接続できなければ投げる
 async function askBrouter(points, query) {
   const lonlats = points.map((w) => `${w.lon},${w.lat}`).join("|");
-  const r = await fetch(`${BROUTER}?lonlats=${lonlats}&${query}&alternativeidx=0&format=geojson`, {
+  const r = await brouterFetch(`${BROUTER}?lonlats=${lonlats}&${query}&alternativeidx=0&format=geojson`, {
     signal: AbortSignal.timeout(120_000),
     // 圧縮された大きな応答 (長いルート) を読むと、Node.jsのfetchが内部エラーでプロセスごと落ちるので、圧縮させない
     headers: { "Accept-Encoding": "identity" },
@@ -108,6 +114,9 @@ async function askBrouter(points, query) {
     }
     throw e;
   });
+  // Lambdaに置いたBRouterは、同時に動かせる数の上限に達したときや止めてあるときに429を、署名や権限が合わないときに403を返す
+  if (r.status === 429) throw new Busy("経路の計算が混み合っているか、一時的に止めています。しばらくしてからやり直してください");
+  if (r.status === 403 && aws) throw new Error("経路を計算するサーバーに接続できません。しばらくしてからやり直してください");
   const text = await r.text();
   if (!r.ok || !text.startsWith("{")) return new NoRoute(`経路を計算できませんでした: ${text.slice(0, 200)}`);
   const feature = JSON.parse(text).features[0];
@@ -1311,7 +1320,8 @@ async function chat(body, emit, signal) {
 function apiErrorMessage(e) {
   if (e instanceof Anthropic.AuthenticationError && !endpoint) return "ANTHROPIC_API_KEYが無効です。.envを確認してください。"; // 手元で動かしているとき
   if (e instanceof Anthropic.RateLimitError) return "AIが混み合っています。少し待ってからやり直してください。";
-  if (e instanceof Anthropic.APIError) return "AIに接続できませんでした。少し待ってからやり直してください。";
+  // AWSでは、認証の失敗 (WIFの設定違いなど) の英語の説明も画面には出さない。内容はサーバーの記録に残る
+  if (e instanceof Anthropic.APIError || (endpoint && e instanceof Anthropic.AnthropicError)) return "AIに接続できませんでした。少し待ってからやり直してください。";
   return e.message;
 }
 
