@@ -123,7 +123,6 @@ npm start
 | `profile.brf` | BRouterの経路プロファイル。編集後は `docker compose restart` |
 | `compose.yaml`, `brouter/` | BRouterのコンテナと地図データの取得 |
 | `features/` | 峠・林道・補給・休憩地点の一覧（`features.json`）の生成 |
-| `docs/aws-hosting.md` | AWSで動かす際の検討事項 |
 | `site/` | 紹介用のlanding page（静的なHTMLとCSS）。`site/index.html` をブラウザで開けば表示できる。`../public/kan.css` を読むので、公開するときは `kan.css` の場所に合わせてリンクを直す |
 
 地図データと一覧は、同じスクリプトを再実行すると更新分だけ取り直します。
@@ -140,7 +139,7 @@ npm start
 
 画面に出す出典は `public/credits.html` にまとめています。
 
-Nominatimの公開サーバーは、アプリ全体で1秒に1回までという[利用条件](https://operations.osmfoundation.org/policies/nominatim/)があります。サーバーは問い合わせを1つずつ1秒以上あけて送り、結果を1日残します。利用が増えたら `NOMINATIM_URL` で別の検索先に替えます。公開サービスとして動かす場合のそのほかの変更点は `docs/aws-hosting.md` を参照してください。
+Nominatimの公開サーバーは、アプリ全体で1秒に1回までという[利用条件](https://operations.osmfoundation.org/policies/nominatim/)があります。サーバーは問い合わせを1つずつ1秒以上あけて送り、結果を1日残します。利用が増えたら `NOMINATIM_URL` で別の検索先に替えます。
 
 ## ライセンス
 
