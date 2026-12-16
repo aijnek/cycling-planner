@@ -230,6 +230,9 @@
     #status { grid-area: 1 / 1; place-self: end start; max-width: calc(100% - 12px); margin: 0 6px 22px; }
     /* マイルートの一覧は更新日の新しい順に並んでいるので、狭い画面では更新日の列を省いてルート名の幅を残す */
     #mylist :is(th, td):nth-child(4) { display: none; }
+    /* iPhoneのSafariは、文字が16pxより小さい入力欄を選ぶと画面を拡大する。拡大されると地図とタブがずれるので、16pxにする。
+       入力欄ごとの指定より優先させる */
+    input, textarea, select { font-size: 16px !important; }
   }
 </style>
 </head>
@@ -447,8 +450,9 @@ poiToggle.firstChild.onchange = (e) => {
   else pois.remove();
   draw3d();
 };
-// 経路、補給・休憩地点、場所の検索はOpenStreetMapのデータによる
-map.attributionControl.addAttribution('経路と地点: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors、<a href="https://brouter.de">BRouter</a>');
+// 経路、補給・休憩地点、場所の検索はOpenStreetMapのデータによる。狭い画面でも1行に収まるように短く書き、
+// 何に使っているかと、BRouterなどのソフトウェアは「出典の詳細」(credits.html) に書く
+map.attributionControl.addAttribution('&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>');
 map.attributionControl.addAttribution('<a href="/credits.html" target="_blank">出典の詳細</a>');
 // 狭い画面で地図の下に出す内容を切り替える
 $("tabs").onclick = (e) => {
@@ -2073,7 +2077,7 @@ async function send(retry) {
   $("send").disabled = true;
   $("base").disabled = $("reverse").disabled = true;
   lockUi();
-  $("log").querySelector(".retry")?.remove(); // 前の失敗の「やり直す」は、次の依頼を送ったら使えなくする
+  $("log").querySelector(".retry")?.remove(); // 前の失敗の「もう一度送る」は、次の依頼を送ったら使えなくする
   if (retry == null) {
     $("msg").value = "";
     bubble("user", text);
@@ -2165,7 +2169,7 @@ async function send(retry) {
     // 同じ依頼をもう一度送れるようにする。途中まで変わったルートはそのまま引き継ぐ
     const again = document.createElement("button");
     again.className = "retry";
-    again.textContent = "やり直す";
+    again.textContent = "もう一度送る";
     again.onclick = () => { failed.remove(); send(text); };
     failed.append(again);
   }
