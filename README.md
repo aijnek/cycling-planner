@@ -70,46 +70,64 @@ docker compose up -d
 ./features/build.sh
 ```
 
-サーバーを起動して http://localhost:5173 を開きます。ポートは環境変数 `PORT` で変えられます。
+サーバーを起動して http://localhost:5173 を開きます。
 
 ```bash
 npm start
 ```
 
+動かす環境に合わせて、次の環境変数で設定を変えられます。
+
+| 環境変数 | 内容 | 既定値 |
+|---|---|---|
+| `PORT`, `HOST` | 待ち受けるポートとアドレス。Lambda Web Functions では `AWS_LAMBDA_HTTP_ENDPOINT` の値を使い、この2つは見ない | `5173`, `127.0.0.1` |
+| `BROUTER_URL` | BRouterの接続先 | `http://localhost:17777/brouter` |
+| `CLAUDE_MODEL` | AIのモデル | `claude-sonnet-5-5` |
+| `NOMINATIM_URL` | 場所の検索に使うNominatimのURL。`off` にするとNominatimを使わず、国土地理院の住所検索だけにする | `https://nominatim.openstreetmap.org` |
+| `GEOCODER_USER_AGENT` | 場所の検索で名乗るUser-Agent | `cycling-planner (https://github.com/aijnek/cycling-planner)` |
+| `MAX_ROUTE_KM` | 1回の計算で受け付ける、地点の間の直線距離の合計（km） | `300` |
+
+画面のファイルは `public/` にまとめてあります。手元ではサーバーが配信し、公開するときは `public/` の中身をそのまま静的ファイルの置き場（S3など）に置いて、`/api/` 以下だけをサーバーに渡します。`/` は `index.html`、`/flyover` は `flyover.html` を返すように、配信側で設定します。
+
 ## 構成
 
 | ファイル | 役割 |
 |---|---|
+| `server.js` | APIサーバー。経路計算の中継、周回ルートの候補の作成、曲がり角の案内の作成、場所の検索、Claudeとのやり取り。手元では `public/` の配信もする |
+| `gsi.js` | ルートの標高を国土地理院の標高タイルで取り直す（サーバーで使う） |
+| `public/` | 画面のファイル。以下はこの中にある |
 | `index.html` | 画面（Leaflet） |
 | `map3d.js` | メイン画面の立体表示（MapLibre GL JS）。最初に切り替えたときに読み込む |
 | `flyover.html`, `flyover/` | 3D試走の画面（MapLibre GL JS）と、ルートがないときに出すサンプル（林道鋸山線） |
 | `terrain.js` | 国土地理院の標高タイルを3D地形として読む処理（立体表示と3D試走で共通） |
-| `server.js` | APIサーバー。経路計算の中継、周回ルートの候補の作成、曲がり角の案内の作成、場所の検索、Claudeとのやり取り |
 | `fit.js` | FITのコースファイルを作る（ブラウザで書き出しに使う） |
 | `store.js` | 作業中のルートとマイルートをブラウザの中（IndexedDB）に置く |
-| `grade.js` | 勾配と上り区間を求める（画面の標高プロファイルとAIへの集計で共通） |
-| `gsi.js` | ルートの標高を国土地理院の標高タイルで取り直す |
+| `grade.js` | 勾配と上り区間を求める（画面の標高プロファイルとAIへの集計で共通。サーバーもここから読む） |
 | `route-view.js` | ルートの線の色、補給・休憩地点の色、勾配で塗り分けた標高プロファイル（メイン画面と3D試走で共通） |
+| `credits.html` | 利用しているデータとソフトウェアの一覧。地図の出典からリンクする |
+| `kan.css` | 色、文字、余白などの決まり（KAN design system）をCSSの変数にまとめたもの。画面とlanding pageで共通 |
+| `vendor/` | Leaflet 1.9.4、MapLibre GL JS 6.22.0、PMTiles 4.5.0 の配布ファイル。npmのパッケージの `dist/` から写したもので、版を上げるときは同じファイルを置き換える |
 | `profile.brf` | BRouterの経路プロファイル。編集後は `docker compose restart` |
 | `compose.yaml`, `brouter/` | BRouterのコンテナと地図データの取得 |
 | `features/` | 峠・林道・補給・休憩地点の一覧（`features.json`）の生成 |
 | `docs/aws-hosting.md` | AWSで動かす際の検討事項 |
-| `kan.css` | 色、文字、余白などの決まり（KAN design system）をCSSの変数にまとめたもの。画面とlanding pageで共通 |
-| `site/` | 紹介用のlanding page（静的なHTMLとCSS）。`site/index.html` をブラウザで開けば表示できる。`../kan.css` を読むので、公開するときは `kan.css` も一緒に置く |
+| `site/` | 紹介用のlanding page（静的なHTMLとCSS）。`site/index.html` をブラウザで開けば表示できる。`../public/kan.css` を読むので、公開するときは `kan.css` の場所に合わせてリンクを直す |
 
 地図データと一覧は、同じスクリプトを再実行すると更新分だけ取り直します。
 
 ## 利用しているデータとソフトウェア
 
-- 地図と経路のデータ: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors（ODbL）
-- 経路計算: [BRouter](https://github.com/abrensch/brouter)。`profile.brf` は同梱の `trekking.brf` を元にしています
-- 航空写真、標高タイル、住所検索: 国土地理院
-- 立体表示と3D試走の表示: [MapLibre GL JS](https://maplibre.org/)、[PMTiles](https://github.com/protomaps/PMTiles)
+- 地図（淡色地図）、航空写真、標高タイル、住所検索: [国土地理院](https://maps.gsi.go.jp/development/ichiran.html)（地理院タイル）
 - 3D試走の地名: 国土地理院最適化ベクトルタイル
-- 場所の検索: Nominatim
+- 経路、補給・休憩地点、峠と林道、場所の検索のデータ: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors（ODbL）
+- 経路計算: [BRouter](https://github.com/abrensch/brouter)。`profile.brf` は同梱の `trekking.brf` を元にしています
+- 地図の表示: [Leaflet](https://leafletjs.com/)、[MapLibre GL JS](https://maplibre.org/)、[PMTiles](https://github.com/protomaps/PMTiles)
+- 場所の検索: [Nominatim](https://nominatim.org/)
 - OpenStreetMapの抽出データ: [Geofabrik](https://download.geofabrik.de/)
 
-OpenStreetMapのタイルとNominatimの公開サーバーは個人での試用を前提にしています。公開サービスとして動かす場合の変更点は `docs/aws-hosting.md` を参照してください。
+画面に出す出典は `public/credits.html` にまとめています。
+
+Nominatimの公開サーバーは、アプリ全体で1秒に1回までという[利用条件](https://operations.osmfoundation.org/policies/nominatim/)があります。サーバーは問い合わせを1つずつ1秒以上あけて送り、結果を1日残します。利用が増えたら `NOMINATIM_URL` で別の検索先に替えます。公開サービスとして動かす場合のそのほかの変更点は `docs/aws-hosting.md` を参照してください。
 
 ## ライセンス
 
