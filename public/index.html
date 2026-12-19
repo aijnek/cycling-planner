@@ -202,7 +202,7 @@
   .pick .leaflet-popup-content { margin: 8px 10px; }
   #fit svg { vertical-align: middle; }
   #view3d { width: auto; padding: 0 10px; font-size: 13px; font-weight: 500; white-space: nowrap; }
-  /* 地図の右側の枠 (地図と航空写真と立体表示の切り替え、3D試走、道路の種類の凡例) は幅をそろえ、右端の位置を合わせる */
+  /* 地図の右側の枠 (地図と航空写真と立体表示の切り替え、Ride3D、道路の種類の凡例) は幅をそろえ、右端の位置を合わせる */
   .leaflet-control-layers, .leaflet-control:has(> #view3d), .roadlegend { width: 100px; }
   .menu { display: grid; gap: 4px; }
   .menu button { text-align: left; }
@@ -496,11 +496,11 @@ fitControl.onAdd = () => {
 };
 fitControl.addTo(map);
 
-// 3D試走 (flyover.html) を新しいタブで開く。ルートはlocalStorageで渡す。地図と航空写真の切り替えの下に置く
+// Ride3D (flyover.html) を新しいタブで開く。ルートはlocalStorageで渡す。地図と航空写真の切り替えの下に置く
 const view3dControl = L.control({ position: "topright" });
 view3dControl.onAdd = () => {
   const el = L.DomUtil.create("div", "leaflet-bar");
-  el.innerHTML = '<a id="view3d" href="#" role="button" class="leaflet-disabled" aria-disabled="true" title="ルートに沿って3D地形の上を進む映像を新しいタブで開きます">3D試走</a>';
+  el.innerHTML = '<a id="view3d" href="#" role="button" class="leaflet-disabled" aria-disabled="true" title="ルートに沿って3D地形の上を進む映像を新しいタブで開きます">Ride3D</a>';
   L.DomEvent.disableClickPropagation(el);
   el.firstChild.onclick = (e) => {
     e.preventDefault();
@@ -508,7 +508,7 @@ view3dControl.onAdd = () => {
     try {
       localStorage.setItem("cycling-planner-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords, road: route.road, pois: route.pois, eleSource: route.ele_source }));
     } catch {
-      return setStatus("ルートが大きすぎて3D試走に渡せません", true);
+      return setStatus("ルートが大きすぎてRide3Dに渡せません", true);
     }
     window.open("/flyover", "_blank");
   };
@@ -684,7 +684,7 @@ function lockUi() {
   // 候補を選んでいる間は、候補の一覧だけを残す。地図は候補の線を押せるように残し、地点を変える操作だけを止める (draw)
   for (const el of $("top").children) el.inert = on || (pick && el.id !== "loops");
   $("chat").inert = pick;
-  reliefSwitch.inert = pick; // 立体表示の切り替え。3D試走のボタンはdrawで止める
+  reliefSwitch.inert = pick; // 立体表示の切り替え。Ride3Dのボタンはdrawで止める
   for (const b of $("actions").querySelectorAll("button")) {
     b.inert = on ? busy || !["undo", "redo"].includes(b.id) : pick && b.id !== "clear";
   }

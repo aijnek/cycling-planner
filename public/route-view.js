@@ -1,4 +1,4 @@
-// ルートの線の色と標高プロファイル。メイン画面 (index.html) と3D試走 (flyover.html) で同じ見た目にする
+// ルートの線の色と標高プロファイル。メイン画面 (index.html) とRide3D (flyover.html) で同じ見た目にする
 import { analyze, bands, gradeClass } from "./grade.js";
 export { gradeAt } from "./grade.js";
 
