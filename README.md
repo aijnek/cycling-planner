@@ -118,12 +118,13 @@ npm start
 | `grade.js` | 勾配と上り区間を求める（画面の標高プロファイルとAIへの集計で共通。サーバーもここから読む） |
 | `route-view.js` | ルートの線の色、補給・休憩地点の色、勾配で塗り分けた標高プロファイル（メイン画面とRide3Dで共通） |
 | `credits.html` | 利用しているデータとソフトウェアの一覧。地図の出典からリンクする |
+| `terms.html`, `privacy.html` | 利用規約とプライバシーポリシー。ログインの案内、出典のページ、landing page からリンクする。`page.css` はこれらの文章のページの見た目 |
 | `kan.css` | 色、文字、余白などの決まり（KAN design system）をCSSの変数にまとめたもの。画面とlanding pageで共通 |
 | `vendor/` | Leaflet 1.9.4、MapLibre GL JS 6.22.0、PMTiles 4.5.0 の配布ファイル。npmのパッケージの `dist/` から写したもので、版を上げるときは同じファイルを置き換える |
 | `profile.brf` | BRouterの経路プロファイル。編集後は `docker compose restart` |
 | `compose.yaml`, `brouter/` | BRouterのコンテナと地図データの取得 |
 | `features/` | 峠・林道・補給・休憩地点の一覧（`features.json`）の生成 |
-| `site/` | 紹介用のlanding page（静的なHTMLとCSS）。`site/index.html` をブラウザで開けば表示できる。`../public/kan.css` を読むので、公開するときは `kan.css` の場所に合わせてリンクを直す |
+| `site/` | 紹介用のlanding page（静的なHTMLとCSS）。`site/index.html` をブラウザで開けば表示できる。`../public/kan.css` を読み、利用規約とプライバシーポリシーも `../public/` にリンクしているので、公開するときはアプリの場所に合わせてリンクを直す |
 
 地図データと一覧は、同じスクリプトを再実行すると更新分だけ取り直します。
 

@@ -1,0 +1,19 @@
+/* 出典、利用規約、プライバシーポリシーのように、文章だけを載せるページの見た目 */
+body { margin: 0; background: var(--canvas); color: var(--text-body); font: 14px/1.8 var(--font-body); }
+main { max-width: 720px; margin: 0 auto; padding: 32px 20px 48px; }
+h1 { font: 600 20px/1.4 var(--font-display); color: var(--text-strong); margin: 0 0 16px; }
+h2 { font: 600 15px/1.5 var(--font-display); color: var(--text-strong); margin: 28px 0 8px; }
+p { margin: 0 0 12px; }
+ul { margin: 0 0 24px; padding-left: 1.2em; }
+li { margin-bottom: 6px; }
+a { color: var(--text-link); }
+table { width: 100%; border-collapse: collapse; margin: 0 0 16px; font-size: 13px; line-height: 1.7; }
+th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface-sunken); font-weight: 600; }
+.note { color: var(--text-muted); font-size: 12.5px; }
+.pages { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
+.pages a { margin-right: 16px; }
+.date { margin-top: 24px; color: var(--text-muted); }
+/* 狭い画面では表を横に動かして読む */
+.scroll { overflow-x: auto; }
+.scroll table { min-width: 520px; }
