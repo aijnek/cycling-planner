@@ -9,7 +9,7 @@ const { COGNITO_USER_POOL_ID: userPoolId, COGNITO_CLIENT_ID: clientId, COGNITO_D
 if (!clientId || !domain || !table) throw new Error("ログインを使うには COGNITO_CLIENT_ID、COGNITO_DOMAIN、USAGE_TABLE も設定してください");
 
 // 1人が1か月にAIへ依頼できる回数
-export const LIMIT = Number(process.env.AI_MONTHLY_LIMIT) || 30;
+export const LIMIT = Number(process.env.AI_MONTHLY_LIMIT) || 10;
 // 画面がログインの画面を開くのに使う値。どちらも秘密ではない
 export const config = { domain, clientId };
 
