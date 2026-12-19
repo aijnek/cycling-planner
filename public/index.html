@@ -1707,8 +1707,10 @@ function readGpx(text) {
   const all = [...doc.getElementsByTagNameNS("*", "wpt")].map((el) => ({ lat: +el.getAttribute("lat"), lon: +el.getAttribute("lon"), name: nameOf(el), raw: childText(el, "name"), type: childText(el, "type") }))
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
   // このアプリで書き出したGPXは、typeでどの地点かが分かる
-  const own = doc.documentElement.getAttribute("creator") === "cycling-planner" ? all.filter((p) => /^(start|via|goal)$/.test(p.type)) : [];
-  const wpts = all.filter((p) => p.name && !own.includes(p));
+  // ほかのウェイポイントは曲がり角の案内なので、端の名前にも使わない
+  const isOwn = doc.documentElement.getAttribute("creator") === "cycling-planner";
+  const own = isOwn ? all.filter((p) => /^(start|via|goal)$/.test(p.type)) : [];
+  const wpts = isOwn ? [] : all.filter((p) => p.name);
   const endName = (el, at) => nameOf(el) ??
     wpts.map((p) => ({ name: p.name, d: map.distance(p, at) })).filter((p) => p.d <= 100).sort((a, b) => a.d - b.d)[0]?.name;
   const ownName = (type) => own.find((p) => p.type === type)?.raw;
@@ -1886,7 +1888,27 @@ function download(name, ext, type, data) {
   URL.revokeObjectURL(a.href);
 }
 
-function exportGpx(name) {
+// GPXのウェイポイントで曲がり角を表す名前と記号 (sym)。WorkOutDoorsなどは、RideWithGPSやPlotARouteが書き出すこの形の
+// ウェイポイントを曲がり角の案内として読む。名前の左右の語で向きを判定するアプリがあるので英語にする
+const GPX_CUES = {
+  left: ["Turn left", "Left"],
+  right: ["Turn right", "Right"],
+  slight_left: ["Slight left", "Left_slight"],
+  slight_right: ["Slight right", "Right_slight"],
+  sharp_left: ["Sharp left", "Left_sharp"],
+  sharp_right: ["Sharp right", "Right_sharp"],
+  keep_left: ["Keep left", "Left_fork"],
+  keep_right: ["Keep right", "Right_fork"],
+  u_turn: ["U-turn", "U_turn"],
+  roundabout: ["Roundabout", "Roundabout"],
+};
+
+// GPXとして書き出す。曲がり角の案内をサーバーで作り、ウェイポイントとして入れる
+async function exportGpx(name) {
+  const seq = ++exportSeq;
+  setStatus("曲がり角の案内を作成中");
+  $("status").classList.add("busy");
+  const { cues, note } = await turnCues(route.coords);
   const pts = route.coords
     .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
     .join("\n");
@@ -1897,15 +1919,38 @@ function exportGpx(name) {
     const label = name ? `<name>${esc(name)}</name>` : "";
     return `<wpt lat="${lat}" lon="${lon}">${label}<type>${cls}</type></wpt>\n`;
   }).join("");
+  // 曲がり角はPlotARouteと同じ形にする。取り込むときは使わない
+  const turns = cues.map(({ lat, lon, type, exit }) => {
+    const [text, sym] = GPX_CUES[type];
+    const label = exit ? `${text}, exit ${exit}` : text;
+    return `<wpt lat="${lat}" lon="${lon}"><name>${label}</name><cmt>${label}</cmt><desc>${label}</desc><sym>${sym}</sym><type>Waypoint</type></wpt>\n`;
+  }).join("");
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="cycling-planner" xmlns="http://www.topografix.com/GPX/1/1">
 <metadata><name>${esc(name)}</name></metadata>
-${wpts}<trk><name>${esc(name)}</name><trkseg>
+${wpts}${turns}<trk><name>${esc(name)}</name><trkseg>
 ${pts}
 </trkseg></trk>
 </gpx>
 `;
   download(name, "gpx", "application/gpx+xml", gpx);
+  if (seq === exportSeq) setStatus(note, Boolean(note));
+}
+
+// 曲がり角の案内をサーバーで作る。作れなければ案内なしにして、そのことを書いたnoteを返す
+async function turnCues(coords) {
+  try {
+    const r = await fetch("/api/cues", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ coords: coords.map(([lat, lon]) => [lat, lon]) }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) return { cues: j.cues, note: "" };
+  } catch (e) {
+    console.error(e);
+  }
+  return { cues: [], note: "曲がり角の案内を作れなかったため、案内なしで書き出しました" };
 }
 
 let exportSeq = 0; // 書き出しを続けて押したとき、前の書き出しの結果で表示を上書きしないため
@@ -1921,22 +1966,11 @@ async function exportFit(name) {
   const points = pointsOnRoute()
     .filter((p) => p.cls === "via" && p.name)
     .map(({ lat, lon, i, name }) => ({ lat, lon, d: cum[i], kind: "point", name }));
-  let note = "";
+  let note;
   try {
-    const [{ encodeCourse }, r] = await Promise.all([
-      import("/fit.js"),
-      fetch("/api/cues", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ coords: coords.map(([lat, lon]) => [lat, lon]) }),
-      }),
-    ]);
-    const j = await r.json().catch(() => ({}));
-    if (r.ok) {
-      for (const c of j.cues) points.push({ lat: c.lat, lon: c.lon, d: c.d, kind: c.type, ...(c.exit && { name: `ロータリー${c.exit}番目` }) });
-    } else {
-      note = "曲がり角の案内を作れなかったため、案内なしで書き出しました";
-    }
+    const [{ encodeCourse }, res] = await Promise.all([import("/fit.js"), turnCues(coords)]);
+    note = res.note;
+    for (const c of res.cues) points.push({ lat: c.lat, lon: c.lon, d: c.d, kind: c.type, ...(c.exit && { name: `ロータリー${c.exit}番目` }) });
     download(name, "fit", "application/vnd.ant.fit", encodeCourse({ name, coords, points }));
   } catch (err) {
     note = `FITを書き出せませんでした: ${err.message}`;
