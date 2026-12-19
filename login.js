@@ -47,6 +47,8 @@ export async function usedBy(user) {
 // 利用回数を1増やし、増やした後の回数を返す。上限に達していればLimitReached。
 // 確認と加算を1回の書き込みで行うので、同時に依頼しても上限を超えない。古い月の記録は70日後に消える (expiresをTTLに指定する)
 export async function useOnce(user) {
+  // 0回の月は、記録のない利用者でも下の条件 (attribute_not_exists) を通ってしまうので、書き込む前に断る
+  if (LIMIT === 0) throw new LimitReached("いまはAIへの依頼を受け付けていません");
   try {
     const r = await db.send(new UpdateItemCommand({
       TableName: table,
