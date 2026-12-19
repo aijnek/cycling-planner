@@ -156,6 +156,7 @@ details p { padding: 0 4px 24px; color: var(--text-muted); }
 .foot h2 { margin: var(--space-6) 0 var(--space-2); font-family: var(--font-body); font-size: 13px; font-weight: 600; color: #fff; }
 .foot ul { margin: 0; padding-left: 1.2em; }
 .license { margin-top: var(--space-5); }
+.legal a { margin-right: 16px; }
 
 /* 狭い画面 */
 @media (max-width: 960px) {

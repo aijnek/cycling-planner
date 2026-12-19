@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>プライバシーポリシー | Route Prep</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/kan.css">
+<link rel="stylesheet" href="/page.css">
+</head>
+<body>
+<main>
+  <h1>Route Prep プライバシーポリシー</h1>
+  <p>Route Prep（以下「本サービス」）は、名前、メールアドレス、住所を登録せずに使えます。作ったルートは利用者のブラウザの中に残り、運営者のサーバーには残りません。広告やアクセス解析のための外部のサービスは使っていません。</p>
+
+  <h2>1. 運営者が受け取る情報</h2>
+  <div class="scroll"><table>
+    <tr><th>情報</th><th>受け取るとき</th><th>残す場所と期間</th></tr>
+    <tr><td>Googleアカウントの識別番号（Googleがアカウントごとに発行する番号）。メールアドレス、名前、写真は受け取りません</td><td>AIに依頼するためにログインしたとき</td><td>日本国内のサーバーに、利用者が削除を求めるまで</td></tr>
+    <tr><td>AIに依頼した回数（月ごと）</td><td>AIに依頼したとき</td><td>日本国内のサーバーに、約70日</td></tr>
+    <tr><td>スタート、ゴール、経由地、通らない場所の座標と、ルートの条件</td><td>ルートを計算するとき</td><td>計算の間だけ使い、残しません</td></tr>
+    <tr><td>利用者が開いたファイルに入っているルートの線</td><td>そのルートをもとに計算するとき</td><td>計算の間だけ使い、残しません</td></tr>
+    <tr><td>検索した言葉、地点の名前を調べる位置の座標</td><td>地名を検索したとき、地図の上に地点を置いたとき</td><td>検索した言葉と結果の組を最長24時間。だれが検索したかは記録しません</td></tr>
+    <tr><td>AIへの依頼の文、AIとのやりとり、そのときのルートの情報</td><td>AIに依頼したとき</td><td>回答を作る間だけ使い、運営者のサーバーには残しません。4のとおりAnthropicに送ります</td></tr>
+    <tr><td>障害の記録（エラーが起きた日時とエラーの内容）。アクセスの記録（IPアドレス、開いたページなど）は残しません</td><td>サーバーでエラーが起きたとき</td><td>日本国内のサーバーに、最長30日</td></tr>
+    <tr><td>問い合わせのメール（差出人のメールアドレスと名前、件名、本文、添付ファイル）</td><td>support@routeprep.app に問い合わせたとき</td><td>AWSの東京リージョン（Amazon SESとS3）に最長30日。運営者のGmailに、問い合わせへの対応が終わってから1年</td></tr>
+  </table></div>
+
+  <h2>2. 利用者のブラウザの中に残る情報</h2>
+  <p>次の情報は利用者のブラウザの中に残します。ブラウザのデータを消すと、これらも消えます。</p>
+  <ul>
+    <li>マイルートと作業中のルート</li>
+    <li>表示や書き出しの設定</li>
+    <li>ログインの状態を保つための情報</li>
+  </ul>
+  <p>本サービスはCookieを使っていません。ログインの画面（Amazon CognitoとGoogle）は、ログインの処理のためにCookieを使います。</p>
+
+  <h2>3. 利用する目的</h2>
+  <ul>
+    <li>ルートを計算して表示するため</li>
+    <li>AIへの依頼に答えるため</li>
+    <li>AIに依頼できる回数を管理するため</li>
+    <li>障害の原因を調べ、不正な利用を防ぐため</li>
+    <li>利用の状況を、個人を特定しない形で集計するため</li>
+    <li>問い合わせに答えるため</li>
+  </ul>
+
+  <h2>4. 外部のサービスに送られる情報</h2>
+  <p>本サービスは、地図の表示やAIの処理に外部のサービスを使っています。そのために次の情報が送られます。</p>
+  <p>利用者のブラウザから直接送られる情報</p>
+  <div class="scroll"><table>
+    <tr><th>送り先</th><th>送られる情報</th><th>目的</th></tr>
+    <tr><td>国土地理院（地理院タイル）</td><td>IPアドレス、表示している範囲を示すタイルの番号、ブラウザの種類</td><td>地図、航空写真、標高、Ride3Dの地図を表示するため</td></tr>
+    <tr><td>Google LLC（Google Fonts）</td><td>IPアドレス、ブラウザの種類</td><td>画面の文字のフォントを読み込むため</td></tr>
+    <tr><td>GitHub, Inc.（GitHub Pages）</td><td>IPアドレス、ブラウザの種類</td><td>Ride3Dの地名の文字を読み込むため</td></tr>
+    <tr><td>Amazon Web Services, Inc.（Amazon Cognito）、Google LLC（Googleアカウント）</td><td>ログインの処理に必要な情報</td><td>ログインするため</td></tr>
+  </table></div>
+  <p>運営者のサーバーから送る情報（利用者のIPアドレスは送りません）</p>
+  <div class="scroll"><table>
+    <tr><th>送り先</th><th>送る情報</th><th>目的</th></tr>
+    <tr><td>Anthropic, PBC（Claude）</td><td>AIへの依頼の文、AIとのやりとり、ルートの地点の座標と名前、距離や標高などの数値</td><td>AIの回答を作るため。AIがウェブを検索するときは、依頼の文から作った検索の言葉も使われます</td></tr>
+    <tr><td>OpenStreetMap Foundation（Nominatim）</td><td>検索した言葉、地点の名前を調べる位置の座標</td><td>地名を検索するため</td></tr>
+    <tr><td>国土地理院（住所検索、標高タイル）</td><td>検索した言葉、ルートが通る範囲を示すタイルの番号</td><td>住所を検索するため、ルートの標高を調べるため</td></tr>
+  </table></div>
+  <p>Anthropicは、APIで受け取った内容をAIの学習に使わず、原則として30日以内に削除します。Anthropicの利用ポリシーに反すると判定された内容は、最長2年残ることがあります。</p>
+
+  <h2>5. 第三者への提供</h2>
+  <p>運営者は、4に書いた場合と法令にもとづく場合を除き、利用者の情報を第三者に提供しません。</p>
+
+  <h2>6. 外国での取り扱い</h2>
+  <p>運営者のサーバーは、Amazon Web Services（米国の事業者）の日本国内の設備に置いています。AIへの依頼の内容は、米国の事業者であるAnthropicに送られ、米国などで処理されます。問い合わせのメールは、AWSの日本国内の設備で受け取ったあと、米国の事業者であるGoogle LLCのGmailに転送し、運営者がGmailで読みます。Gmailでは保存する国を選べないため、米国など日本の外で保存されることがあります。運営者は、これらの事業者の利用条件と情報の扱いを確かめたうえで利用しています。</p>
+
+  <h2>7. 情報を守るための取り組み</h2>
+  <ul>
+    <li>本サービスとの通信はすべて暗号化しています。問い合わせのメールが暗号化されて届くかは、送り主のメールサービスによります</li>
+    <li>座標、検索した言葉、AIへの依頼の文は、運営者のサーバーの記録に残さない設定にしています</li>
+    <li>サーバーの設定やデータを扱えるのは運営者だけです</li>
+  </ul>
+
+  <h2>8. 開示、訂正、削除の求め</h2>
+  <p>利用者は、自分の情報の開示、訂正、利用の停止、削除を求めることができます。11の問い合わせ先に連絡してください。本人であることを確かめたうえで対応します。</p>
+  <p>Googleアカウントとの連携は、Googleアカウントの設定からも解除できます。</p>
+
+  <h2>9. 未成年の利用者</h2>
+  <p>未成年の利用者は、保護者の同意を得たうえで本サービスを使ってください。</p>
+
+  <h2>10. このポリシーの変更</h2>
+  <p>扱う情報や送り先が変わるときは、このポリシーを改め、本サービスの中で知らせます。</p>
+
+  <h2>11. 運営者と問い合わせ先</h2>
+  <ul>
+    <li>運営者: Route Prep 運営者</li>
+    <li>氏名と住所: 求めがあれば遅滞なく知らせます</li>
+    <li>問い合わせ先: <a href="mailto:support@routeprep.app">support@routeprep.app</a></li>
+  </ul>
+
+  <p class="date">2026年12月19日 制定</p>
+  <p class="pages"><a href="/">Route Prep</a><a href="/terms.html">利用規約</a><a href="/credits.html">出典</a></p>
+</main>
+</body>
+</html>
