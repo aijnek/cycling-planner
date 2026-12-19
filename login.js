@@ -8,8 +8,9 @@ import { DynamoDBClient, GetItemCommand, UpdateItemCommand } from "@aws-sdk/clie
 const { COGNITO_USER_POOL_ID: userPoolId, COGNITO_CLIENT_ID: clientId, COGNITO_DOMAIN: domain, USAGE_TABLE: table } = process.env;
 if (!clientId || !domain || !table) throw new Error("ログインを使うには COGNITO_CLIENT_ID、COGNITO_DOMAIN、USAGE_TABLE も設定してください");
 
-// 1人が1か月にAIへ依頼できる回数
-export const LIMIT = Number(process.env.AI_MONTHLY_LIMIT) || 10;
+// 1人が1か月にAIへ依頼できる回数。既定値は置かず、動かす側 (AWSではinfraのconfig.ts) が決める。0にするとAIへの依頼を受け付けない
+if (!/^\d+$/.test(process.env.AI_MONTHLY_LIMIT ?? "")) throw new Error("ログインを使うには AI_MONTHLY_LIMIT (0以上の整数) も設定してください");
+export const LIMIT = Number(process.env.AI_MONTHLY_LIMIT);
 // 画面がログインの画面を開くのに使う値。どちらも秘密ではない
 export const config = { domain, clientId };
 
