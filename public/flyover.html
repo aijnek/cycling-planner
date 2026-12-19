@@ -8,15 +8,15 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/kan.css">
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css">
-<script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
+<link rel="stylesheet" href="/vendor/maplibre-gl/maplibre-gl.css">
+<script src="/vendor/pmtiles/pmtiles.js"></script>
 <style>
   /* 色、文字、余白は kan.css (KAN design system) の変数を使う */
   html, body { margin: 0; height: 100%; font: 14px/1.5 var(--font-body); color: var(--text-body); }
   #map { position: absolute; inset: 0; }
-  /* 操作パネルは地図を隠さないよう小さくする。標高プロファイルが位置を動かすつまみを兼ね、その下に再生ボタン、現在地の数値、勾配の色の凡例を1行で並べる */
+  /* 操作パネルは地図を隠さないよう小さくする。地図の出典 (高さ --credit-h) に重ならないよう、そのすぐ上に置く。標高プロファイルが位置を動かすつまみを兼ね、その下に再生ボタン、現在地の数値、勾配の色の凡例を1行で並べる */
   #panel {
-    position: absolute; left: 12px; right: 12px; bottom: 12px; max-width: 640px; margin: 0 auto;
+    position: absolute; left: 12px; right: 12px; bottom: calc(var(--credit-h, 20px) + 6px); max-width: 640px; margin: 0 auto;
     background: var(--canvas); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-lg); padding: 8px 10px;
     display: grid; gap: 6px;
   }
@@ -34,9 +34,9 @@
   #msg { position: absolute; top: 12px; left: 50px; right: calc(var(--mini) + 24px); width: fit-content; margin: 0 auto; background: #fffffff0; padding: 6px 12px; border-radius: var(--radius-sm); box-shadow: var(--shadow-md); }
   #msg:empty { display: none; }
   /* 道路の種類の凡例はメイン画面と同じく右下に、同じ幅と余白で出す。パネルの横に置く余白がない画面では、下の操作パネルのすぐ上に出す */
-  #roadlegend { position: absolute; right: 10px; bottom: calc(var(--panel-h, 100px) + 22px); box-sizing: border-box; width: 100px; padding: 3px 8px; border-radius: var(--radius-sm); background: #fffffff0; box-shadow: var(--shadow-md); font-size: 11.5px; line-height: 1.7; }
+  #roadlegend { position: absolute; right: 10px; bottom: calc(var(--panel-h, 100px) + var(--credit-h, 20px) + 16px); box-sizing: border-box; width: 100px; padding: 3px 8px; border-radius: var(--radius-sm); background: #fffffff0; box-shadow: var(--shadow-md); font-size: 11.5px; line-height: 1.7; }
   #roadlegend:empty { display: none; }
-  @media (min-width: 1000px) { #roadlegend { bottom: 30px; } } /* 地図の出典のすぐ上 */
+  @media (min-width: 1000px) { #roadlegend { bottom: calc(var(--credit-h, 20px) + 10px); } } /* 地図の出典のすぐ上 */
   /* ズームや回転のボタンはメイン画面と同じく左上に置く。再生中はカメラを毎フレーム動かしていてボタンが効かないので、出さない */
   body.playing .maplibregl-ctrl-top-left { display: none; }
   #roadlegend i { display: inline-block; width: 18px; margin-right: 5px; border-top-width: 4px; vertical-align: middle; }
@@ -89,7 +89,7 @@
   </div>
 </div>
 <script type="module">
-import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
+import * as maplibregl from "/vendor/maplibre-gl/maplibre-gl.mjs";
 import { profileOf, drawProfile, gradeAt, GRADE_LEGEND, roadStyle, roadLegendRows, POI_KINDS, poiHtml } from "/route-view.js";
 import { addGsiDemProtocol, demMeters, GSI, PHOTO_SOURCE, DEM_SOURCE, EXAGGERATION, SKY } from "/terrain.js";
 
@@ -110,8 +110,9 @@ async function loadRoute() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ waypoints, prefs: { traffic: "very_low", avoid_tunnels: true }, nogos: [] }),
       });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error);
+      // 制限にかかったときやサービスを止めているときは、JSONではない応答が返る
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j) throw new Error(j?.error || (r.status === 403 ? "短い時間に操作が続いたため、一時的に受け付けを止めています" : r.status === 429 ? "サービスを一時的に止めています" : "サーバーから応答がありませんでした"));
       return { name: q.get("name") || `${j.stats.distance_km} km`, coords: j.coords, road: j.road, pois: j.pois, eleSource: j.ele_source };
     } catch (e) {
       loadError = `指定した地点のルートを計算できませんでした（${e.message}）。代わりに下のルートを表示しています。`;
@@ -432,7 +433,8 @@ const map = new maplibregl.Map({
   zoom: 14,
   pitch: 60,
   maxPitch: 85,
-  attributionControl: { compact: false },
+  // 経路は OpenStreetMap のデータから引いているので、画面にも名前を出す。細かい出典は「出典」(credits.html) に書く
+  attributionControl: { compact: false, customAttribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>, <a href="/credits.html" target="_blank">出典</a>' },
   style: {
     version: 8,
     sources: {
@@ -506,6 +508,9 @@ const here = new maplibregl.Marker({ element: hereEl, rotationAlignment: "map" }
 // 手で地図を回したときも、見ている向きに合わせる
 map.on("rotate", () => here.setRotation(map.getBearing()));
 new ResizeObserver(() => document.body.style.setProperty("--panel-h", `${$("panel").offsetHeight}px`)).observe($("panel"));
+// 出典は幅の狭い画面で2行になるので、高さを測ってパネルをその上に置く
+const credit = document.querySelector("#map .maplibregl-ctrl-attrib");
+new ResizeObserver(() => document.body.style.setProperty("--credit-h", `${credit.offsetHeight}px`)).observe(credit);
 
 // ---- 標高プロファイル ----
 // メイン画面と同じく勾配で塗り分け、補給・休憩地点の目盛りを付ける。profの距離は標高のある点だけで測るので、位置posは全体に対する割合で読み替える

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>利用しているデータとソフトウェア</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/kan.css">
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--text-body); font: 14px/1.8 var(--font-body); }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font: 600 20px/1.4 var(--font-display); color: var(--text-strong); margin: 0 0 16px; }
+  ul { margin: 0 0 24px; padding-left: 1.2em; }
+  li { margin-bottom: 6px; }
+  a { color: var(--text-link); }
+  .note { color: var(--text-muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>利用しているデータとソフトウェア</h1>
+  <ul>
+    <li>地図（淡色地図）、航空写真、標高、3D試走の地名: <a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>（地理院タイル、最適化ベクトルタイル）。地図と航空写真にルートや地点を重ねて表示しています</li>
+    <li>経路、補給・休憩地点、峠と林道、場所の検索のデータ: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors（ODbL）</li>
+    <li>経路計算: <a href="https://github.com/abrensch/brouter">BRouter</a></li>
+    <li>場所の検索: <a href="https://nominatim.org/">Nominatim</a>、国土地理院の住所検索</li>
+    <li>地図の表示: <a href="https://leafletjs.com/">Leaflet</a>、<a href="https://maplibre.org/">MapLibre GL JS</a>、<a href="https://github.com/protomaps/PMTiles">PMTiles</a></li>
+  </ul>
+  <p class="note">地理院タイルのうち、広い範囲まで縮小したときに表示されるものには次の出典があります。</p>
+  <ul class="note">
+    <li>淡色地図の海岸線: Shoreline data is derived from: United States. National Imagery and Mapping Agency. "Vector Map Level 0 (VMAP0)." Bethesda, MD: Denver, CO: The Agency; USGS Information Services, 1997.</li>
+    <li>航空写真の衛星画像（日本全国）: データソース：Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）</li>
+    <li>航空写真の衛星画像（全世界）: Images on 世界衛星モザイク画像 obtained from site https://lpdaac.usgs.gov/data_access maintained by the NASA Land Processes Distributed Active Archive Center (LP DAAC), USGS/Earth Resources Observation and Science (EROS) Center, Sioux Falls, South Dakota, (Year). Source of image data product.</li>
+    <li>航空写真の一部: GRUS画像（© Axelspace）</li>
+  </ul>
+</main>
+</body>
+</html>

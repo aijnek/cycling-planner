@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/kan.css">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<script src="/vendor/leaflet/leaflet.js"></script>
 <style>
   /* 色、文字、余白は kan.css (KAN design system) の変数を使う。--route は地図の上のルートの色 */
   :root { --line: var(--border); --muted: var(--text-muted); --ink: var(--text-body); --route: #4c3fe0; --bg: var(--surface-sunken); }
@@ -115,6 +115,11 @@
   .b.assistant { align-self: flex-start; border: 1px solid var(--border); background: var(--surface); border-bottom-left-radius: var(--radius-xs); }
   .b.steps { align-self: flex-start; color: var(--muted); font-size: 12.5px; padding: 0 2px; }
   .b.error { align-self: flex-start; color: var(--danger); background: var(--danger-soft); }
+  #compose[hidden], #usage[hidden] { display: none; } /* displayを指定した要素は、hidden属性だけでは消えない */
+  #loginbox p { margin: 0 0 8px; color: var(--muted); }
+  #usage { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
+  #usage button { border: 0; padding: 0; background: none; color: var(--text-link); text-decoration: underline; }
+  .b.error .retry { display: block; margin-top: 6px; padding: 2px 10px; font-size: 12.5px; color: var(--ink); }
   .b.sources { align-self: flex-start; font-size: 12.5px; padding: 0 2px; display: grid; gap: 2px; }
   .b.sources a { color: var(--text-link); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #pins { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
@@ -229,6 +234,9 @@
     #status { grid-area: 1 / 1; place-self: end start; max-width: calc(100% - 12px); margin: 0 6px 22px; }
     /* マイルートの一覧は更新日の新しい順に並んでいるので、狭い画面では更新日の列を省いてルート名の幅を残す */
     #mylist :is(th, td):nth-child(4) { display: none; }
+    /* iPhoneのSafariは、文字が16pxより小さい入力欄を選ぶと画面を拡大する。拡大されると地図とタブがずれるので、16pxにする。
+       入力欄ごとの指定より優先させる */
+    input, textarea, select { font-size: 16px !important; }
   }
 </style>
 </head>
@@ -279,10 +287,15 @@
     <h2>AIにルート調整を依頼</h2>
     <div id="log" role="log" aria-live="polite"></div>
     <div id="pins"></div>
+    <div id="loginbox" hidden>
+      <p>AIへの依頼は、ログインすると使えます。</p>
+      <button id="loginbtn" class="primary">Googleアカウントでログイン</button>
+    </div>
     <div id="compose">
       <textarea id="msg" rows="2" aria-label="AIへの依頼" placeholder="例: 獲得標高が1,500mくらいになるようにして / 経由地2を外して / マークAは避けて"></textarea>
       <button id="send">送信</button>
     </div>
+    <p id="usage" hidden><span></span><button id="logout">ログアウト</button></p>
   </div>
   <div id="wsplit" class="split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="サイドパネルの幅"></div>
 </aside>
@@ -400,14 +413,18 @@ const fmt = (n) => n.toLocaleString("ja-JP");
 // Shift+ドラッグで囲んだ範囲に拡大する (LeafletのboxZoom)。ふつうのドラッグは地図の移動とルートの編集に使う
 const map = L.map("map", { doubleClickZoom: false, zoomControl: false }).setView([35.72, 139.25], 11);
 L.control.zoom({ zoomInTitle: "拡大 (Shift+ドラッグで囲んだ範囲を拡大)", zoomOutTitle: "縮小" }).addTo(map);
-const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+// 地図と航空写真は国土地理院のタイル。出典には地理院タイル一覧へのリンクを付ける。
+// 地図は淡色地図にする。色が薄いので、道路の種類で塗り分けたルートの線を見分けやすい
+const GSI_CREDIT = '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>';
+const street = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+  maxNativeZoom: 18,
   maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  attribution: GSI_CREDIT,
 }).addTo(map);
 const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
   maxNativeZoom: 18,
   maxZoom: 19,
-  attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>',
+  attribution: GSI_CREDIT,
 });
 // 立体表示の切り替えは、地図と航空写真の切り替えと同じ枠に入れる。Leafletの重ねるレイヤーの欄を使い、中身のないレイヤーの出し入れで切り替えを受け取る
 const relief = L.layerGroup();
@@ -442,7 +459,10 @@ poiToggle.firstChild.onchange = (e) => {
   else pois.remove();
   draw3d();
 };
-map.attributionControl.addAttribution('routing: <a href="https://brouter.de">BRouter</a>');
+// 経路、補給・休憩地点、場所の検索はOpenStreetMapのデータによる。狭い画面でも1行に収まるように短く書き、
+// 何に使っているかと、BRouterなどのソフトウェアは「出典の詳細」(credits.html) に書く
+map.attributionControl.addAttribution('&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>');
+map.attributionControl.addAttribution('<a href="/credits.html" target="_blank">出典の詳細</a>');
 // 狭い画面で地図の下に出す内容を切り替える
 $("tabs").onclick = (e) => {
   const tab = e.target.dataset.tab;
@@ -502,8 +522,7 @@ view3dControl.addTo(map);
 // 立体表示の地図 (map3d.js) とMapLibreは、最初に切り替えたときに読み込む
 let three = null;  // 立体表示の地図 (map3d.jsのcreateMap3dの結果)
 let in3d = false;  // 立体表示にしている間はtrue
-const LEAFLET_CREDIT = map.attributionControl.options.prefix;
-const TERRAIN_CREDIT = photo.options.attribution; // 地形は国土地理院の標高タイル。航空写真と同じ表記にして、出典の欄に重ねて出さない
+const LEAFLET_CREDIT = map.attributionControl.options.prefix; // 地形 (国土地理院の標高タイル) の出典は、地図と航空写真の出典と同じ
 
 let loading3d = false;
 
@@ -543,13 +562,13 @@ async function sync3d() {
     const c = map.getCenter();
     $("map3d").hidden = false;
     three.enter([c.lat, c.lng], map.getZoom());
-    map.attributionControl.setPrefix('<a href="https://maplibre.org/">MapLibre</a>').addAttribution(TERRAIN_CREDIT);
+    map.attributionControl.setPrefix('<a href="https://maplibre.org/">MapLibre</a>');
   } else {
     // 立体表示で動かした中心と縮尺を2Dの地図に引き継ぐ
     const v = three.view();
     map.setView(v.center, Math.round(v.zoom), { animate: false });
     $("map3d").hidden = true;
-    map.attributionControl.setPrefix(LEAFLET_CREDIT).removeAttribution(TERRAIN_CREDIT);
+    map.attributionControl.setPrefix(LEAFLET_CREDIT);
   }
   document.body.classList.toggle("in3d", in3d);
   draw();
@@ -1134,6 +1153,23 @@ function setStatus(text, isError = false) {
   $("status").className = isError ? "err" : "";
 }
 
+// ---- サーバーの応答 ----
+
+// 制限にかかったときやサービスを止めているときは、サーバーの手前 (CloudFrontなど) がJSONではない応答を返す。そのときに出す文面
+const DOWN_MESSAGES = {
+  403: "短い時間に操作が続いたため、一時的に受け付けを止めています。数分待ってからやり直してください。",
+  429: "アクセスが集中しているか、サービスを一時的に止めています。しばらくしてからやり直してください。",
+};
+
+// 応答をJSONとして読む。失敗の応答なら、画面に出す文面を持ったErrorにする
+async function answer(r) {
+  const j = await r.json().catch(() => null);
+  if (r.ok && j) return j;
+  const e = new Error((typeof j?.error === "string" && j.error) || DOWN_MESSAGES[r.status] || "サーバーから応答がありませんでした。少し待ってからやり直してください。");
+  e.status = r.status;
+  throw e;
+}
+
 // ---- ルート編集 ----
 
 // noteは計算が終わったときに地図の上に出す文。thenは新しいルートを表示したあとに呼ぶ関数
@@ -1154,9 +1190,8 @@ async function reroute(note = "", then) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ waypoints: [start, ...vias, goal], prefs, nogos, track: usedTrack(), reversed: trackReversed }),
     });
-    const j = await r.json();
+    const j = await answer(r);
     if (seq !== routeSeq) return;
-    if (!r.ok) throw new Error(j.error);
     route = j;
     if (j.waypoints) setPoints(j.waypoints); // 取り込んだルートとの接続点はサーバーが調整する
     nogos = j.nogos; // 地点に近すぎる通らない場所はサーバーが外す
@@ -1468,8 +1503,7 @@ $("search").onsubmit = async (e) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query }),
     });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error);
+    const j = await answer(r);
     if (!j.results.length) return note("見つかりませんでした。");
     const show = (res, open = true) => {
       const at = L.latLng(res.lat, res.lon);
@@ -1627,9 +1661,8 @@ $("loopform").onsubmit = async (e) => {
       // 取り込んだルートの上の位置 (at) は送らない。候補は取り込んだルートを使わない
       body: JSON.stringify({ start: { lat: start.lat, lon: start.lon, name: start.name }, distance_km: km, ascent_m: ascent, direction: dir, prefs, nogos }),
     });
-    const j = await r.json();
+    const j = await answer(r);
     if (seq !== loopSeq) return;
-    if (!r.ok) throw new Error(j.error);
     $("loopdlg").close();
     loops = j.candidates;
     showLoop(loops[0]);
@@ -2041,6 +2074,124 @@ async function openMyRoute(name) {
   openKept(s);
 }
 
+// ---- ログイン ----
+
+// AIへの依頼だけ、ログインが要る。ログインはCognitoの画面 (Googleログイン) で行い、受け取ったアクセストークンを依頼に付ける。
+// サーバーがログインを求めない設定 (手元での開発) では、ログインの案内を出さず、そのまま依頼できる
+const AUTH_KEY = "cycling-planner-auth";
+const TOKEN_HEADER = "X-User-Token";
+let login = null; // サーバーから受け取るログイン先 {domain, clientId}。ログインが要らなければnull
+let auth = null;  // {access, refresh, exp}: アクセストークン、更新用のトークン、アクセストークンの期限 (ミリ秒)
+let usage = null; // {used, limit}: 今月AIへ依頼した回数と上限
+try { auth = JSON.parse(localStorage.getItem(AUTH_KEY)); } catch {}
+
+const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const redirectUri = () => `${location.origin}/`;
+
+function setAuth(a) {
+  auth = a;
+  try {
+    if (a) localStorage.setItem(AUTH_KEY, JSON.stringify(a));
+    else localStorage.removeItem(AUTH_KEY);
+  } catch {} // 残せなくても、開いている間は使える
+}
+
+function signOut() {
+  setAuth(null);
+  usage = null;
+  drawLogin();
+}
+
+// ログインの案内、依頼の入力欄、残りの回数の表示を、いまの状態に合わせる
+function drawLogin() {
+  const needed = login && !auth;
+  $("loginbox").hidden = !needed;
+  $("compose").hidden = !!needed;
+  $("usage").hidden = !(login && auth && usage);
+  if (usage) $("usage").firstChild.textContent = `今月の残り ${Math.max(0, usage.limit - usage.used)}回`;
+}
+
+// Cognitoのトークンの窓口に問い合わせる。失敗したらnull
+async function askToken(params) {
+  try {
+    const r = await fetch(`https://${login.domain}/oauth2/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: login.clientId, ...params }),
+    });
+    if (!r.ok) return null;
+    const t = await r.json();
+    return { access: t.access_token, refresh: t.refresh_token ?? params.refresh_token, exp: Date.now() + t.expires_in * 1000 };
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
+}
+
+// 依頼に付けるアクセストークン。期限が近ければ更新する。ログインしていなければnull
+async function accessToken() {
+  if (!auth) return null;
+  if (login && auth.exp - Date.now() < 60_000) {
+    const fresh = auth.refresh && await askToken({ grant_type: "refresh_token", refresh_token: auth.refresh });
+    if (fresh) setAuth(fresh);
+    else signOut();
+  }
+  return auth?.access ?? null;
+}
+
+// ログインの画面へ移る。戻ってきたときに照合する値 (PKCEのverifierとstate) は、このタブの中に置く。
+// 作業中のルートはブラウザに残っているので、戻ってきたときに続きから始められる
+async function startLogin() {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const state = base64url(crypto.getRandomValues(new Uint8Array(16)));
+  const challenge = base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  sessionStorage.setItem(AUTH_KEY, JSON.stringify({ verifier, state }));
+  location.assign(`https://${login.domain}/oauth2/authorize?${new URLSearchParams({
+    response_type: "code", client_id: login.clientId, redirect_uri: redirectUri(), scope: "openid", identity_provider: "Google",
+    code_challenge: challenge, code_challenge_method: "S256", state,
+  })}`);
+}
+
+// ログインの画面から戻ってきたとき (URLにcodeが付いている) に、トークンを受け取る
+async function finishLogin() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("code") && !q.has("error")) return;
+  window.history.replaceState(null, "", location.pathname); // codeをURLに残さない (historyという名前はAIとの会話に使っている)
+  let sent = null;
+  try { sent = JSON.parse(sessionStorage.getItem(AUTH_KEY)); sessionStorage.removeItem(AUTH_KEY); } catch {}
+  const fresh = q.has("code") && sent && sent.state === q.get("state")
+    && await askToken({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: redirectUri(), code_verifier: sent.verifier });
+  if (fresh) setAuth(fresh);
+  else bubble("error", "ログインできませんでした。もう一度お試しください。");
+  $("tabs").querySelector("[data-tab=chat]").click(); // 狭い画面では、ログインを始めたAIのタブに戻す
+}
+
+// ログインが要るかどうかと、今月の利用回数をサーバーに聞く
+async function loadSession() {
+  try {
+    const ask = async () => {
+      const token = await accessToken();
+      return (await fetch("/api/session", { headers: token ? { [TOKEN_HEADER]: token } : {} })).json();
+    };
+    let s = await ask();
+    login = s.login;
+    // 開いた直後はログイン先を知らず、期限の切れたトークンを更新できない。ログイン先が分かってから、もう一度聞く
+    if (login && auth && !s.signedIn) s = await ask();
+    usage = s.usage;
+    if (login && auth && !s.signedIn) setAuth(null); // トークンが通らなかった
+  } catch (e) {
+    console.error(e); // 聞けなければ、ログインの案内を出さないままにする。依頼するとサーバーが断る
+  }
+  drawLogin();
+}
+
+$("loginbtn").onclick = startLogin;
+$("logout").onclick = () => {
+  signOut();
+  // Cognitoの側のログインも終わらせる
+  location.assign(`https://${login.domain}/logout?${new URLSearchParams({ client_id: login.clientId, logout_uri: redirectUri() })}`);
+};
+
 // ---- AIへの依頼 ----
 
 function bubble(cls, text) {
@@ -2059,15 +2210,19 @@ function clearChat() {
   $("log").replaceChildren();
 }
 
-async function send() {
-  const text = $("msg").value.trim();
+// retryは、失敗した依頼をやり直すときの依頼文。入力欄ではなくこの文を、吹き出しを足さずにもう一度送る
+async function send(retry) {
+  const text = retry ?? $("msg").value.trim();
   if (!text || busy) return;
   busy = true;
   $("send").disabled = true;
   $("base").disabled = $("reverse").disabled = true;
   lockUi();
-  $("msg").value = "";
-  bubble("user", text);
+  $("log").querySelector(".retry")?.remove(); // 前の失敗の「もう一度送る」は、次の依頼を送ったら使えなくする
+  if (retry == null) {
+    $("msg").value = "";
+    bubble("user", text);
+  }
   history.push({ role: "user", content: text });
   const steps = bubble("steps", "考え中…");
   // AIが何か変える最初の1回だけ控えて、依頼1回分をまとめて元に戻せるようにする
@@ -2078,6 +2233,9 @@ async function send() {
   const onEvent = (ev) => {
     if (ev.type === "sources") {
       sources = ev.sources;
+    } else if (ev.type === "usage") {
+      usage = ev;
+      drawLogin();
     } else if (ev.type === "step") {
       steps.textContent += `\n${ev.text}`;
     } else if (ev.type === "plan") {
@@ -2123,9 +2281,10 @@ async function send() {
   };
 
   try {
+    const token = await accessToken();
     const r = await fetch("/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(token && { [TOKEN_HEADER]: token }) },
       body: JSON.stringify({
         messages: history,
         points: entries().map((e) => ({ ...e.p, label: e.label })),
@@ -2137,26 +2296,39 @@ async function send() {
         stats: route?.stats ?? null,
       }),
     });
-    if (!r.ok) throw new Error((await r.json()).error);
+    if (!r.ok) await answer(r); // 失敗の応答はここでErrorになる
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = "";
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
       buf += value;
-      for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) onEvent(JSON.parse(buf.slice(0, i)));
+      // 空行は、応答を待つ間に接続を保つためにサーバーが送るもの
+      for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) if (i > 0) onEvent(JSON.parse(buf.slice(0, i)));
     }
     if (history.at(-1).role === "user") throw new Error("応答が途中で切れました。");
   } catch (e) {
     history.pop(); // 失敗した依頼は会話履歴に残さない
-    bubble("error", e.message);
+    // 通信が切れたときはブラウザの英語のエラー文になるので、言い換える
+    const failed = bubble("error", e instanceof TypeError ? "通信が途中で切れました。" : e.message);
+    if (e.status === 401) {
+      signOut(); // ログインが切れていた。ログインの案内に戻す
+    } else if (e.status !== 429) { // 今月の上限に達したときは、送り直しても通らない
+      // 同じ依頼をもう一度送れるようにする。途中まで変わったルートはそのまま引き継ぐ
+      const again = document.createElement("button");
+      again.className = "retry";
+      again.textContent = "もう一度送る";
+      again.onclick = () => { failed.remove(); send(text); };
+      failed.append(again);
+    }
+    loadSession(); // 失敗した依頼は回数に数えないので、残りの回数を取り直す
   }
   busy = false;
   $("send").disabled = false;
   drawSide();
 }
 
-$("send").onclick = send;
+$("send").onclick = () => send();
 $("msg").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
@@ -2206,6 +2378,12 @@ splitter($("msplit"), "map", $("map"), false, 1, 120, () => innerHeight * 0.7);
 
 draw();
 restoreWork();
+// ログインの画面から戻ってきたときは、先にサーバーの設定を聞いてからトークンを受け取る
+loadSession().then(async () => {
+  if (!login) return;
+  await finishLogin();
+  if (auth && !usage) loadSession();
+});
 </script>
 </body>
 </html>

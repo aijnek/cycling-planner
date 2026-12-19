@@ -1,20 +1,43 @@
 import http from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { extname } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { analyze } from "./grade.js";
+import { analyze } from "./public/grade.js";
 import { gsiElevation } from "./gsi.js";
 
-const PORT = Number(process.env.PORT) || 5173;
-const BROUTER = "http://localhost:17777/brouter"; // compose.yaml のBRouterコンテナ
-const client = new Anthropic();
+// 待ち受けるアドレス。Lambda Web Functions は AWS_LAMBDA_HTTP_ENDPOINT に "host:port" の形で渡してくる。
+// それ以外では HOST と PORT で変えられる。APIキーを使うエンドポイントがあるので、既定では外部から接続させない
+const endpoint = process.env.AWS_LAMBDA_HTTP_ENDPOINT;
+const HOST = endpoint ? endpoint.slice(0, endpoint.lastIndexOf(":")) : process.env.HOST || "127.0.0.1";
+const PORT = Number(endpoint ? endpoint.slice(endpoint.lastIndexOf(":") + 1) : process.env.PORT) || 5173;
+// BRouterの接続先。既定は compose.yaml のBRouterコンテナ
+const BROUTER = process.env.BROUTER_URL || "http://localhost:17777/brouter";
+// AWSに置いたときだけ使う部分 (aws.js)。手元ではAWSのSDKを読み込まない
+const aws = process.env.ANTHROPIC_FEDERATION_RULE_ID || process.env.BROUTER_AUTH === "iam" ? await import("./aws.js") : null;
+// BRouterをLambdaの関数URL (AWS_IAM認証) に置いたときは、BROUTER_AUTH=iam で要求に署名を付ける
+const brouterFetch = process.env.BROUTER_AUTH === "iam" ? aws.signer(BROUTER) : fetch;
+// Claudeの認証。ANTHROPIC_FEDERATION_RULE_ID があれば、APIキーを置かずにAWSの実行ロールで認証する
+// (Workload Identity Federation。このとき ANTHROPIC_API_KEY は使わない)。なければ ANTHROPIC_API_KEY を使う
+const client = new Anthropic(process.env.ANTHROPIC_FEDERATION_RULE_ID ? { credentials: aws.claudeCredentials() } : {});
 // AIのモデル。環境変数で差し替えられる
 const MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 // 峠と林道、補給・休憩地点の一覧 (features/build.sh で作る)。無い場合は find_features とルート沿いの地点の表示が使えない
 const features = await readFile(new URL("./features.json", import.meta.url), "utf8").then(JSON.parse, () => null);
 
+// 離れた地点の間の計算や長い線の照合はBRouterを長く占有するので、1回の依頼で扱う距離に上限を置く
+const MAX_ROUTE_KM = Number(process.env.MAX_ROUTE_KM) || 300; // 計算する地点の間の直線距離の合計
+const MAX_TRACK_KM = 1000; // 取り込んだルートと、案内を作るルートの長さ
+
 class BadRequest extends Error {}
 class NoRoute extends Error {} // 地点の間をつなぐ経路がない
+class Busy extends Error {} // 混み合っていて、いまは受けられない
+class Unauthorized extends Error {} // ログインが要る
+
+// AIへの依頼に求めるログインと利用回数 (login.js)。COGNITO_USER_POOL_ID がなければ、ログインなしで使える
+const login = process.env.COGNITO_USER_POOL_ID ? await import("./login.js") : null;
+// ログインのトークンを入れるヘッダー。Authorizationは、限定公開の間の合言葉 (Basic認証) にブラウザが使うので使わない
+const TOKEN_HEADER = "x-user-token";
 
 // ---- 入力検証 (ブラウザとClaudeのツール入力の両方がここを通る) ----
 
@@ -54,6 +77,7 @@ function normTrack(track) {
     Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[0]) <= 90 && Math.abs(c[1]) <= 180 &&
     (c[2] === null || Number.isFinite(c[2])));
   if (!ok) throw new BadRequest("取り込んだルートが不正です");
+  if (lineKm(track) > MAX_TRACK_KM) throw new BadRequest(`取り込めるルートは${MAX_TRACK_KM}kmまでです`);
   return track;
 }
 
@@ -62,6 +86,7 @@ function normLine(line) {
   const ok = Array.isArray(line) && line.length >= 2 && line.length <= 40000 && line.every((c) =>
     Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[0]) <= 90 && Math.abs(c[1]) <= 180);
   if (!ok) throw new BadRequest("ルートの線が不正です");
+  if (lineKm(line) > MAX_TRACK_KM) throw new BadRequest(`案内を作れるルートは${MAX_TRACK_KM}kmまでです`);
   return line.map(([lat, lon]) => [lat, lon]);
 }
 
@@ -77,16 +102,21 @@ const NOGO_RADIUS_M = 50;
 // BRouterに経路を問い合わせる。経路がなければNoRouteを返し、接続できなければ投げる
 async function askBrouter(points, query) {
   const lonlats = points.map((w) => `${w.lon},${w.lat}`).join("|");
-  const r = await fetch(`${BROUTER}?lonlats=${lonlats}&${query}&alternativeidx=0&format=geojson`, {
+  const r = await brouterFetch(`${BROUTER}?lonlats=${lonlats}&${query}&alternativeidx=0&format=geojson`, {
     signal: AbortSignal.timeout(120_000),
     // 圧縮された大きな応答 (長いルート) を読むと、Node.jsのfetchが内部エラーでプロセスごと落ちるので、圧縮させない
     headers: { "Accept-Encoding": "identity" },
   }).catch((e) => {
     if (e.cause?.code === "ECONNREFUSED") {
-      throw new Error("BRouterに接続できません。docker compose up -d で起動してください");
+      throw new Error(process.env.BROUTER_URL
+        ? "経路を計算するサーバーに接続できません。しばらくしてからやり直してください"
+        : "BRouterに接続できません。docker compose up -d で起動してください");
     }
     throw e;
   });
+  // Lambdaに置いたBRouterは、同時に動かせる数の上限に達したときや止めてあるときに429を、署名や権限が合わないときに403を返す
+  if (r.status === 429) throw new Busy("経路の計算が混み合っているか、一時的に止めています。しばらくしてからやり直してください");
+  if (r.status === 403 && aws) throw new Error("経路を計算するサーバーに接続できません。しばらくしてからやり直してください");
   const text = await r.text();
   if (!r.ok || !text.startsWith("{")) return new NoRoute(`経路を計算できませんでした: ${text.slice(0, 200)}`);
   const feature = JSON.parse(text).features[0];
@@ -182,6 +212,10 @@ async function computeRoute(waypoints, prefs, nogos = []) {
   // 前後の区間の通らない場所を外すので、エラーにならないままどちらかが効かなくなる。100mは道路に寄せられる分を見込んだ値
   const rad = Math.PI / 180;
   const meters = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos(a.lat * rad), a.lat - b.lat) * rad * 6371000;
+  const span = waypoints.slice(1).reduce((sum, w, i) => sum + meters(waypoints[i], w), 0) / 1000;
+  if (span > MAX_ROUTE_KM) {
+    throw new BadRequest(`地点の間の直線距離の合計は${MAX_ROUTE_KM}kmまでにしてください（いまは約${Math.round(span)}km）。途中で分けて作ってください`);
+  }
   nogos = nogos.filter((n) => !waypoints.some((w) => meters(n, w) < NOGO_RADIUS_M * 2));
   // profile.brf はコンテナに cycling という名前でマウントしてあり、可変の2値だけをURLで上書きする
   // processUnusedTagsは、経路の選択に使わないタグ (橋) も結果に含めさせる
@@ -218,6 +252,7 @@ async function each(list, fn) {
 
 const RAD = Math.PI / 180;
 const meters = ([lat0, lon0], [lat, lon]) => Math.hypot((lon - lon0) * Math.cos(lat * RAD), lat - lat0) * RAD * 6371000;
+const lineKm = (line) => line.slice(1).reduce((sum, p, i) => sum + meters(line[i], p), 0) / 1000;
 
 // 点pが折れ線lineからm(メートル)以内にあるか
 function isNear(p, line, m) {
@@ -1088,38 +1123,77 @@ const TOOLS = [
   },
 ];
 
+// 場所の検索はNominatimの公開サーバーと国土地理院の住所検索を使う。Nominatimの公開サーバーの利用条件
+// (https://operations.osmfoundation.org/policies/nominatim/) に合わせて、次のようにする。
+// - アプリ全体で1秒に1回までなので、問い合わせは1つずつ、1秒以上あけて送る
+// - 同じ検索を繰り返さないように、結果を残しておく
+// - 運営に求められたら更新なしで検索先を替えられるように、接続先を環境変数 NOMINATIM_URL で渡せるようにする。
+//   同じAPIの別のサーバーのURLか、"off" (Nominatimを使わず、地理院の住所検索だけにする) を入れる
+// - 利用者を示すUser-Agentを付ける (GEOCODER_USER_AGENT で変えられる)
+const NOMINATIM = process.env.NOMINATIM_URL === "off" ? null : (process.env.NOMINATIM_URL || "https://nominatim.openstreetmap.org").replace(/\/$/, "");
+const GEOCODER_USER_AGENT = process.env.GEOCODER_USER_AGENT || "cycling-planner (https://github.com/aijnek/cycling-planner)";
+
 async function getPlaces(base, params) {
   const url = new URL(base);
   url.search = new URLSearchParams(params);
   const r = await fetch(url, {
-    headers: { "User-Agent": "cycling-planner-prototype" },
+    headers: { "User-Agent": GEOCODER_USER_AGENT },
     signal: AbortSignal.timeout(20_000),
   });
   if (!r.ok) throw new Error(`場所を検索できませんでした (${r.status})`);
   return r.json();
 }
 
-// 駅・峠・建物名はNominatimが得意で、番地までの住所は国土地理院の検索が得意。
-// 地理院は部分一致で無関係な候補も返すので、Nominatimで見つからないときだけ使う
-async function geocode(query) {
-  const osm = await getPlaces("https://nominatim.openstreetmap.org/search", {
-    q: query, format: "jsonv2", limit: "5", "accept-language": "ja",
-  });
-  if (osm.length) return osm.map((p) => ({ name: p.display_name, type: p.type, lat: +p.lat, lon: +p.lon }));
-  const gsi = await getPlaces("https://msearch.gsi.go.jp/address-search/AddressSearch", { q: query });
-  return gsi.slice(0, 5).map((p) => ({
-    name: p.properties.title, type: "address", lat: p.geometry.coordinates[1], lon: p.geometry.coordinates[0],
-  }));
+// Nominatimへの問い合わせ。前の問い合わせを送ってから1.1秒たつまで待つ。待っている問い合わせが多いときは断る。
+// 待ちは実行環境ごとに数えるので、Lambdaでは実行環境の数 (maxEnvironments) を小さくして使う
+const NOMINATIM_MAX_WAITING = 5;
+let nominatimFree = Promise.resolve(), nominatimWaiting = 0; // 次の問い合わせを送れるようになったら完了するPromiseと、待っている数
+async function askNominatim(path, params) {
+  if (nominatimWaiting >= NOMINATIM_MAX_WAITING) throw new Busy("場所の検索が混み合っています。少し待ってからやり直してください");
+  const turn = nominatimFree;
+  nominatimFree = turn.then(() => new Promise((resolve) => setTimeout(resolve, 1100)));
+  nominatimWaiting++;
+  await turn.finally(() => nominatimWaiting--);
+  return getPlaces(NOMINATIM + path, { ...params, format: "jsonv2", "accept-language": "ja" });
 }
 
-// 座標のある町の名前。見つからなければnull。建物単位 (zoom=18) では無関係な店や通路の名前になりやすいので町単位で引く
-async function reverseGeocode({ lat, lon }) {
-  const p = await getPlaces("https://nominatim.openstreetmap.org/reverse", {
-    lat, lon, format: "jsonv2", zoom: "14", "accept-language": "ja",
+// 検索の結果を1日残す。失敗は残さない
+const PLACE_CACHE_MAX = 1000, PLACE_CACHE_MS = 24 * 3600_000;
+const placeCache = new Map(); // 検索の内容 -> {at: 残した時刻, value: 結果のPromise}
+function cachedPlaces(key, search) {
+  const hit = placeCache.get(key);
+  if (hit && Date.now() - hit.at < PLACE_CACHE_MS) return hit.value;
+  const entry = { at: Date.now(), value: search() };
+  placeCache.delete(key); // 入れ直して、古い順に並ぶようにする
+  placeCache.set(key, entry);
+  if (placeCache.size > PLACE_CACHE_MAX) placeCache.delete(placeCache.keys().next().value);
+  entry.value.catch(() => { if (placeCache.get(key) === entry) placeCache.delete(key); });
+  return entry.value;
+}
+
+// 駅・峠・建物名はNominatimが得意で、番地までの住所は国土地理院の検索が得意。
+// 地理院は部分一致で無関係な候補も返すので、Nominatimで見つからないときだけ使う
+function geocode(query) {
+  return cachedPlaces(`q:${query.normalize("NFKC").toLowerCase()}`, async () => {
+    const osm = NOMINATIM ? await askNominatim("/search", { q: query, limit: "5" }) : [];
+    if (osm.length) return osm.map((p) => ({ name: p.display_name, type: p.type, lat: +p.lat, lon: +p.lon }));
+    const gsi = await getPlaces("https://msearch.gsi.go.jp/address-search/AddressSearch", { q: query });
+    return gsi.slice(0, 5).map((p) => ({
+      name: p.properties.title, type: "address", lat: p.geometry.coordinates[1], lon: p.geometry.coordinates[0],
+    }));
   });
-  const a = p.address ?? {};
-  const city = a.town ?? a.village ?? a.city;
-  return [...new Set([city, p.name])].filter(Boolean).join(" ") || null;
+}
+
+// 座標のある町の名前。見つからなければnull。建物単位 (zoom=18) では無関係な店や通路の名前になりやすいので町単位で引く。
+// 町の名前は100mほど動いても変わらないので、座標を小数3桁に丸めて結果を使い回す。Nominatimを使わない設定では調べない
+function reverseGeocode({ lat, lon }) {
+  if (!NOMINATIM) return null;
+  return cachedPlaces(`r:${lat.toFixed(3)},${lon.toFixed(3)}`, async () => {
+    const p = await askNominatim("/reverse", { lat, lon, zoom: "14" });
+    const a = p.address ?? {};
+    const city = a.town ?? a.village ?? a.city;
+    return [...new Set([city, p.name])].filter(Boolean).join(" ") || null;
+  });
 }
 
 function findFeatures(kind, center, radiusKm) {
@@ -1140,7 +1214,8 @@ const FEATURE_LABELS = {
   pass: "峠", forest_road: "林道", convenience_store: "コンビニ", roadside_station: "道の駅", drinking_water: "水場", toilet: "トイレ", station: "駅",
 };
 
-async function chat(body, emit) {
+// signalは、利用者が画面を閉じたり接続が切れたりしたときに中止を伝える
+async function chat(body, emit, signal) {
   const history = body.messages;
   if (!Array.isArray(history) || !history.length || history.length > 60) throw new BadRequest("messagesが不正です");
   const messages = history.map((m) => {
@@ -1203,7 +1278,7 @@ async function chat(body, emit) {
       system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
       tools: TOOLS,
       messages,
-    });
+    }, { signal });
     for (const b of res.content) {
       if (b.type === "server_tool_use" && b.name === "web_search") {
         emit({ type: "step", text: `ウェブを検索「${String(b.input?.query ?? "").slice(0, 60)}」` });
@@ -1229,6 +1304,7 @@ async function chat(body, emit) {
     const results = [];
     // ツールは1つずつ実行する。地図に出す候補の順序を保ち、公開の地名検索サーバーへの同時アクセスも避けるため
     for (const call of res.content.filter((b) => b.type === "tool_use")) {
+      signal.throwIfAborted(); // 接続が切れていたら、残りの計算をしない
       try {
         results.push({ type: "tool_result", tool_use_id: call.id, content: JSON.stringify(await runTool(call)) });
       } catch (e) {
@@ -1240,10 +1316,12 @@ async function chat(body, emit) {
   return "試行回数の上限に達したため、途中の結果を反映しました。";
 }
 
+// 画面に出すエラー文。Claude APIのエラーの詳しい内容はサーバーの記録にだけ出す
 function apiErrorMessage(e) {
-  if (e instanceof Anthropic.AuthenticationError) return "ANTHROPIC_API_KEYが無効です。.envを確認してください。";
-  if (e instanceof Anthropic.RateLimitError) return "Claude APIのレート制限に達しました。少し待って再度お試しください。";
-  if (e instanceof Anthropic.APIError) return `Claude APIエラー (${e.status ?? "接続失敗"}): ${e.message}`;
+  if (e instanceof Anthropic.AuthenticationError && !endpoint) return "ANTHROPIC_API_KEYが無効です。.envを確認してください。"; // 手元で動かしているとき
+  if (e instanceof Anthropic.RateLimitError) return "AIが混み合っています。少し待ってからやり直してください。";
+  // AWSでは、認証の失敗 (WIFの設定違いなど) の英語の説明も画面には出さない。内容はサーバーの記録に残る
+  if (e instanceof Anthropic.APIError || (endpoint && e instanceof Anthropic.AnthropicError)) return "AIに接続できませんでした。少し待ってからやり直してください。";
   return e.message;
 }
 
@@ -1263,27 +1341,35 @@ async function readJson(req, max = 1_000_000) {
   }
 }
 
+// 画面のファイルは public/ にまとめてあり、公開時はそのままS3に置いてCloudFrontから配信する。手元ではこのサーバーが配信する
+const PUBLIC = new URL("./public/", import.meta.url);
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".png": "image/png",
+};
+// 拡張子のないURLで開くページ。公開時はCloudFront側で同じ置き換えをする
+const PAGES = { "/": "/index.html", "/flyover": "/flyover.html" };
+
+// public/ のファイルを返す。該当するファイルがなければnull
+async function publicFile(pathname) {
+  const path = PAGES[pathname] ?? pathname;
+  const file = new URL(`.${path}`, PUBLIC);
+  const type = TYPES[extname(path)];
+  if (!type || !file.pathname.startsWith(PUBLIC.pathname)) return null; // public/ の外は返さない
+  const body = await readFile(file).catch(() => null);
+  return body && { type, body };
+}
+
 const server = http.createServer(async (req, res) => {
   const json = (status, obj) => {
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(obj));
   };
   try {
-    if (req.method === "GET" && req.url === "/") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(await readFile(new URL("./index.html", import.meta.url)));
-    } else if (req.method === "GET" && req.url.split("?")[0] === "/flyover") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(await readFile(new URL("./flyover.html", import.meta.url)));
-    } else if (req.method === "GET" && ["/fit.js", "/grade.js", "/route-view.js", "/terrain.js", "/map3d.js", "/store.js"].includes(req.url)) {
-      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
-      res.end(await readFile(new URL(`.${req.url}`, import.meta.url)));
-    } else if (req.method === "GET" && req.url === "/kan.css") {
-      res.writeHead(200, { "Content-Type": "text/css; charset=utf-8" });
-      res.end(await readFile(new URL("./kan.css", import.meta.url)));
-    } else if (req.method === "GET" && req.url === "/flyover/sample.json") {
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(await readFile(new URL("./flyover/sample.json", import.meta.url)));
+    const file = req.method === "GET" ? await publicFile(req.url.split("?")[0]) : null;
+    if (file) {
+      res.writeHead(200, { "Content-Type": file.type });
+      res.end(file.body);
     } else if (req.method === "POST" && req.url === "/api/route") {
       const body = await readJson(req);
       json(200, await planRoute(normPoints(body.waypoints, 2, 40), normPrefs(body.prefs), normPoints(body.nogos ?? [], 0, 20), normTrack(body.track), body.reversed === true));
@@ -1301,27 +1387,52 @@ const server = http.createServer(async (req, res) => {
     } else if (req.method === "POST" && req.url === "/api/reverse-geocode") {
       const [point] = normPoints([await readJson(req)], 1, 1);
       json(200, { name: await reverseGeocode(point) });
+    } else if (req.method === "GET" && req.url === "/api/session") {
+      // 画面が、ログインが要るかどうかと今月の利用回数を知るために呼ぶ
+      const user = login && await login.userOf(req.headers[TOKEN_HEADER]);
+      // 回数を読めなくても、ログインしているかどうかは返す
+      const used = user ? await login.usedBy(user).catch((e) => (console.error(e), null)) : null;
+      json(200, {
+        login: login?.config ?? null,
+        signedIn: !!user,
+        usage: used === null ? null : { used, limit: login.LIMIT },
+      });
     } else if (req.method === "POST" && req.url === "/api/chat") {
       const body = await readJson(req);
+      const user = login && await login.userOf(req.headers[TOKEN_HEADER]);
+      if (login && !user) throw new Unauthorized("ログインが必要です");
+      const used = login && await login.useOnce(user); // 上限に達していればここで断る
       // 1行1JSONで途中経過を流す
       res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
       const emit = (obj) => res.write(JSON.stringify(obj) + "\n");
+      // CloudFrontは応答が30秒途切れると接続を切る。AIの応答を待つ間も空行を送り、接続を保つ
+      const beat = setInterval(() => res.write("\n"), 15_000);
+      // 接続が切れたら、AIとのやりとりと計算をやめる
+      const gone = new AbortController();
+      res.on("close", () => gone.abort());
+      if (login) emit({ type: "usage", used, limit: login.LIMIT });
       try {
-        emit({ type: "done", reply: await chat(body, emit) });
+        emit({ type: "done", reply: await chat(body, emit, gone.signal) });
       } catch (e) {
-        console.error(e);
-        emit({ type: "error", message: apiErrorMessage(e) });
+        if (!gone.signal.aborted) {
+          console.error(e);
+          emit({ type: "error", message: apiErrorMessage(e) });
+          if (login) await login.giveBack(user).catch(console.error); // 失敗した依頼は回数に数えない
+        }
+      } finally {
+        clearInterval(beat);
       }
       res.end();
     } else {
       json(404, { error: "not found" });
     }
   } catch (e) {
-    if (!(e instanceof BadRequest)) console.error(e);
-    if (!res.headersSent) json(e instanceof BadRequest ? 400 : 502, { error: e.message });
+    const status = e instanceof BadRequest ? 400 : e instanceof Unauthorized ? 401
+      : login && e instanceof login.LimitReached ? 429 : e instanceof Busy ? 503 : 502;
+    if (status === 502) console.error(e);
+    if (!res.headersSent) json(status, { error: e.message });
     else res.end();
   }
 });
 
-// APIキーを使うエンドポイントがあるので、外部からは接続させない
-server.listen(PORT, "127.0.0.1", () => console.log(`http://localhost:${PORT}`));
+server.listen(PORT, HOST, () => console.log(`http://${HOST === "127.0.0.1" ? "localhost" : HOST}:${PORT}`));

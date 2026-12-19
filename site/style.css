@@ -1,4 +1,4 @@
-/* 色、文字、余白はリポジトリ直下の kan.css (KAN design system) の変数を使う */
+/* 色、文字、余白はpublic/kan.css (KAN design system) の変数を使う */
 :root { --night: var(--stone-900); }
 
 * { box-sizing: border-box; }
