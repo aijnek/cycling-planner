@@ -2203,7 +2203,7 @@ async function exportGpx(name) {
   const seq = ++exportSeq;
   setStatus("曲がり角の案内を作成中");
   $("status").classList.add("busy");
-  const { cues, note } = await turnCues(route.coords);
+  const { cues, note } = await turnCues(route.coords, "gpx");
   const pts = route.coords
     .map(([lat, lon, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele != null ? `<ele>${ele}</ele>` : ""}</trkpt>`)
     .join("\n");
@@ -2232,13 +2232,14 @@ ${pts}
   if (seq === exportSeq) setStatus(note, Boolean(note));
 }
 
-// 曲がり角の案内をサーバーで作る。作れなければ案内なしにして、そのことを書いたnoteを返す
-async function turnCues(coords) {
+// 曲がり角の案内をサーバーで作る。作れなければ案内なしにして、そのことを書いたnoteを返す。
+// format (gpx、fit) はサーバーが書き出しの回数を数えるのに使う
+async function turnCues(coords, format) {
   try {
     const r = await fetch("/api/cues", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ coords: coords.map(([lat, lon]) => [lat, lon]) }),
+      body: JSON.stringify({ format, coords: coords.map(([lat, lon]) => [lat, lon]) }),
     });
     const j = await r.json().catch(() => ({}));
     if (r.ok) return { cues: j.cues, note: "" };
@@ -2264,7 +2265,7 @@ async function exportFit(name) {
     .map(({ lat, lon, i, name }) => ({ lat, lon, d: cum[i], kind: "point", name }));
   let note;
   try {
-    const [{ encodeCourse }, res] = await Promise.all([import("/fit.js"), turnCues(coords)]);
+    const [{ encodeCourse }, res] = await Promise.all([import("/fit.js"), turnCues(coords, "fit")]);
     note = res.note;
     for (const c of res.cues) points.push({ lat: c.lat, lon: c.lon, d: c.d, kind: c.type, ...(c.exit && { name: `ロータリー${c.exit}番目` }) });
     download(name, "fit", "application/vnd.ant.fit", encodeCourse({ name, coords, points }));
