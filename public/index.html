@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>Cycling Route Planner</title>
+<title>Route Prep</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -158,9 +158,13 @@
   #loops td { padding: 3px 4px; text-align: right; }
   #loops th:first-child, #loops td:first-child { text-align: left; }
   #loopagain { margin-top: 6px; padding: 2px 8px; font-size: 12.5px; }
-  #loops tbody tr { cursor: pointer; }
+  #loops tbody tr { cursor: pointer; touch-action: manipulation; } /* ダブルタップで拡大させず、2回のタップを click で受け取る */
   #loops tbody tr:hover { background: var(--bg); }
   #loops tbody tr[aria-current=true] { background: var(--primary-soft); color: var(--text-strong); font-weight: 500; }
+  /* 選んでいる候補の行にだけ「決定」を出す。ほかの行は幅だけ取って列がずれないようにする */
+  #loops td:last-child { padding: 1px 0 1px 4px; }
+  #loops td:last-child button { padding: 1px 8px; font-size: 12px; font-weight: 400; }
+  #loops tbody tr:not([aria-current=true]) td:last-child button { visibility: hidden; }
   .loop-line { cursor: pointer; }
   /* ルートを開く画面。マイルートの一覧と、GPXファイルを選ぶボタン */
   #opendlg { width: min(520px, calc(100vw - 32px)); }
@@ -216,7 +220,8 @@
   #tabs, #msplit { display: none; }
   /* 狭い画面では地図の下を地点・ルート情報・AIのタブで切り替え、選んだ1つに残りの高さを全部使う */
   @media (max-width: 760px) {
-    body { grid-template-columns: 1fr; grid-template-rows: min(var(--map, 42%), 70%) auto minmax(0, 1fr); }
+    /* 列は画面の幅に固定する。中身が少しでも広いと、iPhoneのSafariは画面全体を広げて右端が欠けるため */
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: min(var(--map, 42%), 70%) auto minmax(0, 1fr); }
     #map, #map3d { grid-area: 1 / 1; }
     #tabs { grid-area: 2 / 1; display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--canvas); }
     #tabs button { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; padding: 8px 0; background: none; color: var(--muted); }
@@ -246,14 +251,14 @@
 <aside>
   <div id="top">
     <section class="row" style="justify-content: space-between">
-      <h1>Cycling Route Planner</h1>
+      <h1>Route Prep</h1>
       <button id="import" aria-haspopup="dialog">開く</button>
       <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
     </section>
     <section id="loops" hidden>
       <h2>周回ルートの候補</h2>
       <table>
-        <thead><tr><th>候補</th><th>距離</th><th>獲得標高</th><th>未舗装</th></tr></thead>
+        <thead><tr><th>候補</th><th>距離</th><th>獲得標高</th><th>未舗装</th><th></th></tr></thead>
         <tbody id="looprows"></tbody>
       </table>
       <button id="loopagain" aria-haspopup="dialog">条件を変える</button>
@@ -1546,6 +1551,8 @@ const LOOP_KEY = "cycling-planner-loop"; // 前回入れた条件 {km, ascent, d
 let loopSeq = 0;     // 条件の画面を閉じたあとに届いた結果を使わないため
 let loopRows = null; // 一覧に行を作ってある候補 (loops)
 let loopClickAt = 0; // 候補の行を最後にクリックした時刻
+let loopTap = null; // 候補の行を指でタップした時刻と位置。iPhoneでは click の detail が2にならないため自分で数える
+let lastPointer = ""; // 直前に押した入力の種類（mouse、touch、pen）
 
 // 一覧と地図に出す候補。いまのルートが候補の1本である間だけ出す。クリアすると消え、元に戻すとまた出る
 const shownLoops = () => (!routePending && loops?.some((c) => c.route === route) ? loops : []);
@@ -1595,9 +1602,19 @@ function drawLoops() {
       for (const text of [i + 1, `${s.distance_km} km`, s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-", `${s.unpaved_km} km`]) {
         tr.insertCell().textContent = text;
       }
+      const ok = document.createElement("button");
+      ok.className = "primary";
+      ok.textContent = "決定";
+      ok.tabIndex = -1; // キーボードでは行のEnterで決める
+      ok.onclick = (e) => {
+        e.stopPropagation();
+        if (c.route === route) decideLoop();
+      };
+      tr.insertCell().append(ok);
       tr.title = "ダブルクリックでこの候補に決める";
       tr.onclick = (e) => {
         loopClickAt = e.timeStamp;
+        loopTap = lastPointer === "mouse" ? null : { t: e.timeStamp, x: e.clientX, y: e.clientY };
         showLoop(c);
       };
       // キーボードでは、選んである候補でもう一度押すと決める
@@ -1626,8 +1643,13 @@ function decideLoop() {
 // 候補の行のダブルクリックで、その候補に決める。クリックで選んだだけのときは、候補を見比べられるように地図を動かさない。
 // 1回目のクリックで候補が切り替わると、地点の一覧やAIとのやりとりの高さが変わって行がずれることがある。
 // 2回目のクリックはどこに当たってもここで受け取り、隣の候補やほかのボタンを押したことにしない
+// 指では、1回目のタップとほぼ同じ位置への2回目のタップをダブルクリックとみなす
+document.addEventListener("pointerdown", (e) => { lastPointer = e.pointerType; }, true);
 document.addEventListener("click", (e) => {
-  if (e.detail < 2 || e.timeStamp - loopClickAt > 1000) return;
+  if (e.timeStamp - loopClickAt > 1000) return;
+  const tap = loopTap && e.timeStamp > loopTap.t && Math.hypot(e.clientX - loopTap.x, e.clientY - loopTap.y) < 15;
+  if (e.detail < 2 && !tap) return;
+  loopTap = null;
   e.stopPropagation();
   e.preventDefault();
   if (choosing()) decideLoop();
