@@ -174,7 +174,7 @@
   #loops td:last-child button { padding: 1px 8px; font-size: 12px; font-weight: 400; }
   #loops tbody tr:not([aria-current=true]) td:last-child button { visibility: hidden; }
   .loop-line { cursor: pointer; }
-  /* ルートを開く画面。マイルートの一覧と、GPXファイルを選ぶボタン */
+  /* ルートを開く画面。マイルートの一覧と、GPXかFITのファイルを選ぶボタン */
   #opendlg { width: min(520px, calc(100vw - 32px)); }
   #opendlg h3 { margin: 0 0 4px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
   #opengpx { margin-right: auto; }
@@ -262,7 +262,7 @@
     <section class="row" style="justify-content: space-between">
       <h1>Route Prep</h1>
       <button id="import" aria-haspopup="dialog">開く</button>
-      <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
+      <input type="file" id="gpxfile" accept=".gpx,.fit,application/gpx+xml,application/vnd.ant.fit" aria-label="取り込むGPXかFITのファイル" hidden>
     </section>
     <section id="loops" hidden>
       <h2>周回ルートの候補</h2>
@@ -382,7 +382,7 @@
     </table>
   </div>
   <div class="row buttons">
-    <button type="button" id="opengpx">GPXファイルから</button>
+    <button type="button" id="opengpx">GPX・FITファイルから</button>
     <button type="button" id="openclose" autofocus>閉じる</button>
   </div>
 </dialog>
@@ -1971,6 +1971,36 @@ function readGpx(text) {
   return { pts, sparse: !trk.length && pts.length <= 40, endNames, vias, name: OWN_DEFAULT_NAME.test(name) ? "" : name.slice(0, 80) };
 }
 
+// 曲がり角の案内を表すFITのコースポイントの種類 (左折、やや右、Uターンなど)。ロータリーは種類がないので名前で見分ける
+const FIT_TURNS = new Set([6, 7, 16, 17, 18, 19, 20, 21, 22, 23]);
+const FIT_ROUNDABOUT = /^ロータリー(\d+番目)?$/;
+
+// FITのコースから、readGpxと同じ形で座標と地点を取り出す
+async function readFit(bytes) {
+  const { decodeCourse } = await import("/fit.js");
+  const fit = decodeCourse(bytes);
+  const pts = fit.coords.map(([lat, lon, ele]) => [+lat.toFixed(6), +lon.toFixed(6), ele == null ? null : +ele.toFixed(1)]);
+  if (pts.length < 2) throw new Error("FITファイルにルートがありません。");
+  // 名前のあるコースポイントのうち、曲がり角の案内でないもの
+  const named = fit.points.filter((p) => p.name && !FIT_TURNS.has(p.type) && !FIT_ROUNDABOUT.test(p.name));
+  const near = (p, at, m) => map.distance(p, { lat: at[0], lon: at[1] }) <= m;
+  let endNames, vias = [];
+  if (fit.own) {
+    // このアプリで書き出したFITでは、スタートからの距離が0の地点がスタート、線の終わりにある地点がゴール、ほかは途中の地点
+    const own = named.filter((p) => p.type === 0);
+    const first = own.find((p) => p.d === 0);
+    const last = own.findLast((p) => p !== first && p.d > 0 && near(p, pts.at(-1), 1));
+    endNames = [first?.name, last?.name];
+    vias = own.filter((p) => p !== first && p !== last).map(({ lat, lon, name }) => ({ lat, lon, name }));
+  } else {
+    // 端の名前は、100m以内で最も近い名前のあるコースポイント
+    const endName = (at) => named.filter((p) => !VAGUE_NAME.test(p.name) && near(p, at, 100))
+      .sort((a, b) => map.distance(a, { lat: at[0], lon: at[1] }) - map.distance(b, { lat: at[0], lon: at[1] }))[0]?.name;
+    endNames = [endName(pts[0]), endName(pts.at(-1))];
+  }
+  return { pts, endNames, vias, name: OWN_DEFAULT_NAME.test(fit.name) ? "" : fit.name.slice(0, 80) };
+}
+
 const placeNames = new Map(); // 取り込んだルートの端の地名 "lat,lon" -> name
 const placeKey = (p) => `${p.lat},${p.lon}`;
 
@@ -2044,7 +2074,10 @@ $("gpxfile").onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    const gpx = readGpx(await file.text());
+    // FITは中身の先頭 (8バイト目からの「.FIT」) か拡張子で見分ける
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const isFit = new TextDecoder().decode(bytes.subarray(8, 12)) === ".FIT" || /\.fit$/i.test(file.name);
+    const gpx = isFit ? await readFit(bytes) : readGpx(new TextDecoder().decode(bytes));
     checkpoint();
     clearChat();
     routeName = gpx.name;
@@ -2204,7 +2237,8 @@ async function turnCues(coords) {
 
 let exportSeq = 0; // 書き出しを続けて押したとき、前の書き出しの結果で表示を上書きしないため
 
-// FITのコースとして書き出す。曲がり角の案内をサーバーで作り、名前のある経由地と一緒にコースポイントとして入れる
+// FITのコースとして書き出す。曲がり角の案内をサーバーで作り、名前のある地点と一緒にコースポイントとして入れる。
+// 名前のあるスタートとゴールも入れ、取り込み直すとき (readFit) に名前を戻せるようにする
 async function exportFit(name) {
   const coords = route.coords;
   const seq = ++exportSeq;
@@ -2213,7 +2247,7 @@ async function exportFit(name) {
   const cum = [0];
   for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + map.distance(coords[i - 1], coords[i]));
   const points = pointsOnRoute()
-    .filter((p) => p.cls === "via" && p.name)
+    .filter((p) => p.name)
     .map(({ lat, lon, i, name }) => ({ lat, lon, d: cum[i], kind: "point", name }));
   let note;
   try {
@@ -2337,7 +2371,7 @@ async function drawMyRoutes() {
   }));
 }
 
-// 開く画面には、マイルートの一覧と、GPXファイルを選ぶボタンを並べる
+// 開く画面には、マイルートの一覧と、GPXかFITのファイルを選ぶボタンを並べる
 $("import").onclick = () => {
   $("mylist").hidden = true;
   myMessage("");

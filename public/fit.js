@@ -167,3 +167,104 @@ export function encodeCourse({ name, coords, points = [] }) {
   view.setUint16(o, crc16(file.subarray(0, o)), true);
   return file;
 }
+
+// ---- 読み込み ----
+
+// FITファイルから、線 (record) とコースポイント (course_point) とコース名を取り出す。
+// コースのファイルのほか、走行記録 (アクティビティ) のファイルでも位置のあるrecordがあれば線になる。
+// 戻り値: { name, coords: [[lat, lon, ele]], points: [{lat, lon, d: スタートからの距離(m), type: CUE_KINDSの番号, name}], own: このアプリで書き出したファイルか }
+export function decodeCourse(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const fail = () => { throw new Error("FITファイルとして読み取れませんでした。"); };
+  const isFit = (o) => o + 12 <= data.length && String.fromCharCode(...data.subarray(o + 8, o + 12)) === ".FIT";
+  if (!isFit(0)) fail();
+  const text = new TextDecoder();
+  const deg = (x) => (x == null ? null : (x * 180) / 2 ** 31);
+  let name = "", manufacturer = null, product = null;
+  const coords = [], points = [];
+
+  // 1つのファイルに複数のFITが続くことがある (chained FIT)。順に読む
+  for (let start = 0; isFit(start);) {
+    const headerSize = data[start];
+    const end = start + headerSize + view.getUint32(start + 4, true);
+    if (headerSize < 12 || end > data.length) fail();
+    const defs = []; // ローカル番号 -> { global, little, fields: [{num, size, base, at}], size }
+    let o = start + headerSize;
+    while (o < end) {
+      const h = data[o++];
+      const compressed = h & 0x80; // 時刻を省いた短いヘッダー。中身はふつうのデータメッセージ
+      const local = compressed ? (h >> 5) & 3 : h & 0x0f;
+      if (!compressed && h & 0x40) {
+        if (o + 5 > end) fail();
+        const little = data[o + 1] === 0;
+        const global = view.getUint16(o + 2, little);
+        const n = data[o + 4];
+        o += 5;
+        const fields = [];
+        let size = 0;
+        for (let i = 0; i < n; i++, o += 3) {
+          fields.push({ num: data[o], size: data[o + 1], base: data[o + 2] & 0x1f, at: size });
+          size += data[o + 1];
+        }
+        if (h & 0x20) { // 開発者フィールド。中身は使わず、長さだけ数える
+          const m = data[o++];
+          for (let i = 0; i < m; i++, o += 3) size += data[o + 1];
+        }
+        if (o > end) fail();
+        defs[local] = { global, little, fields, size };
+        continue;
+      }
+      const def = defs[local];
+      if (!def || o + def.size > end) fail();
+      const msg = readMessage(view, o, def, text);
+      o += def.size;
+      if (def.global === 0) [manufacturer, product] = [msg[1] ?? null, msg[2] ?? null];
+      else if (def.global === 31 && typeof msg[5] === "string") name ||= msg[5];
+      else if (def.global === 20) {
+        const [lat, lon] = [deg(msg[0]), deg(msg[1])];
+        if (lat == null || lon == null) continue;
+        const alt = msg[78] ?? msg[2]; // enhanced_altitude があればそちら
+        coords.push([lat, lon, alt == null ? null : alt / 5 - 500]);
+      } else if (def.global === 32) {
+        const [lat, lon] = [deg(msg[2]), deg(msg[3])];
+        if (lat == null || lon == null) continue;
+        points.push({ lat, lon, d: msg[4] == null ? null : msg[4] / 100, type: msg[5] ?? 0, name: typeof msg[6] === "string" ? msg[6] : "" });
+      }
+    }
+    start = end + 2; // ファイル末尾のCRC
+  }
+  if (coords.some(([lat, lon]) => !(Math.abs(lat) <= 90 && Math.abs(lon) <= 180))) throw new Error("FITファイルに不正な座標があります。");
+  return { name, coords, points, own: manufacturer === 255 && product === 0 };
+}
+
+// データメッセージのフィールドを番号ごとに読む。無効値 (各型の最大値など) はnullにする。使わない型 (64ビットなど) は読まない
+function readMessage(view, o, { little, fields }, text) {
+  const out = {};
+  for (const { num, size, base, at } of fields) {
+    const p = o + at;
+    let x;
+    if (base === 7) { // 文字列。NULまで
+      const bytes = new Uint8Array(view.buffer, view.byteOffset + p, size);
+      const z = bytes.indexOf(0);
+      x = text.decode(z < 0 ? bytes : bytes.subarray(0, z)).trim();
+    } else if ((base === 0 || base === 2 || base === 0x0a) && size >= 1) {
+      x = view.getUint8(p);
+      if (x === (base === 0x0a ? 0 : 0xff)) x = null;
+    } else if ((base === 4 || base === 0x0b) && size >= 2) {
+      x = view.getUint16(p, little);
+      if (x === (base === 0x0b ? 0 : 0xffff)) x = null;
+    } else if (base === 3 && size >= 2) {
+      x = view.getInt16(p, little);
+      if (x === 0x7fff) x = null;
+    } else if ((base === 6 || base === 0x0c) && size >= 4) {
+      x = view.getUint32(p, little);
+      if (x === (base === 0x0c ? 0 : 0xffffffff)) x = null;
+    } else if (base === 5 && size >= 4) {
+      x = view.getInt32(p, little);
+      if (x === 0x7fffffff) x = null;
+    } else continue;
+    out[num] = x;
+  }
+  return out;
+}
