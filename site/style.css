@@ -72,7 +72,6 @@ p { margin: 0; }
 /* セクション共通 */
 section { padding: 112px 0; }
 .sec-title { font-size: clamp(26px, 3.2vw, 36px); text-align: center; }
-.sec-lead { max-width: 40em; margin: var(--space-5) auto 0; text-align: center; color: var(--text-muted); }
 
 /* よくある手間 */
 .pains { background: var(--surface-sunken); border-block: 1px solid var(--border); }
