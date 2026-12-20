@@ -662,10 +662,14 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed, ways) {
   const tunnels = [], byHighway = {}, road = [], structures = [], wayList = [];
   legs.forEach((leg, i) => {
     wayList.push(...leg.ways);
-    wpIndex[parts[i].from] = coords.length;
-    for (const r of leg.road) road.push({ ...r, from: r.from + coords.length, to: r.to + coords.length });
-    for (const r of leg.structures) structures.push({ from: r.from + coords.length, to: r.to + coords.length });
-    for (const c of leg.coords) coords.push(c);
+    // 前の区間の終わりと同じ座標で始まる区間は、その点を重ねない。重ねると、取り込み直すたびに地点の位置の点が増える
+    const prev = coords.at(-1);
+    const skip = prev && prev[0] === leg.coords[0][0] && prev[1] === leg.coords[0][1] ? 1 : 0;
+    const base = coords.length - skip;
+    wpIndex[parts[i].from] = base;
+    for (const r of leg.road) road.push({ ...r, from: r.from + base, to: r.to + base });
+    for (const r of leg.structures) structures.push({ from: r.from + base, to: r.to + base });
+    for (const c of leg.coords.slice(skip)) coords.push(c);
     wpIndex[parts[i].to] = coords.length - 1;
     const s = leg.stats;
     sum.km += s.distance_km;
