@@ -525,7 +525,10 @@ view3dControl.onAdd = () => {
     e.preventDefault();
     if (!route || routePending || choosing()) return;
     try {
-      localStorage.setItem("route-prep-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords, road: route.road, pois: route.pois, eleSource: route.ele_source }));
+      localStorage.setItem("route-prep-flyover", JSON.stringify({
+        name: routeName || defaultRouteName(), coords: route.coords, road: route.road, pois: route.pois, eleSource: route.ele_source,
+        vias: vias.flatMap(({ lat, lon, name }, i) => (name ? [{ lat, lon, name, label: String(i + 1) }] : [])), // 名前を付けた経由地だけ。番号は地点の一覧と同じ
+      }));
     } catch {
       return setStatus("ルートが大きすぎてRide3Dに渡せません", true);
     }
