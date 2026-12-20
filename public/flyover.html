@@ -66,8 +66,8 @@
   .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px #0007; }
   .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: #4c3fe0; }
   /* 名前を付けた経由地。番号の印の右に名前を地名の目印と同じ文字で出す */
-  .via { position: relative; z-index: 1; }
-  .via span { position: absolute; left: 32px; top: 50%; transform: translateY(-50%); white-space: nowrap; color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 0 3px #141821, 0 0 3px #141821, 0 0 6px #141821cc; }
+  .via-mark { z-index: 1; } /* 位置は MapLibre の .maplibregl-marker の position: absolute に任せる。名前はそれを基準に置く */
+  .via-mark span { position: absolute; left: 32px; top: 50%; transform: translateY(-50%); white-space: nowrap; color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 0 3px #141821, 0 0 3px #141821, 0 0 6px #141821cc; }
   .landmark.on { opacity: 1; }
 </style>
 </head>
@@ -534,7 +534,7 @@ const poiMarkers = (pois ?? []).filter((p) => POI_KINDS[p.kind]).map((p) => {
 // 名前を付けた経由地も、補給・休憩地点と同じ範囲に来たら出す
 const viaMarkers = (vias ?? []).map((p) => {
   const el = document.createElement("div");
-  el.className = "via";
+  el.className = "via-mark";
   el.innerHTML = `<div class="pt via"></div><span></span>`;
   el.firstChild.textContent = p.label;
   el.lastChild.textContent = p.name;
