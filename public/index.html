@@ -37,8 +37,7 @@
   ol#wps li.found .primary { padding: 1px 8px; font-size: 12px; }
   ol#wps li.found:not([aria-current=true]) .primary { visibility: hidden; }
   ol#wps li.note { padding-left: 38px; color: var(--muted); font-size: 12.5px; }
-  ol#wps li.loop { padding-left: 32px; } /* スタートだけを置いたときに、ゴールの欄の下に出す「周回ルートを作る」 */
-  ol#wps li.loop button { padding: 2px 8px; font-size: 12.5px; }
+  ol#wps button.loop { flex: none; padding: 2px 8px; font-size: 12.5px; } /* スタートだけを置いたときに、スタートの行に出す「周回ルートを作る」 */
   ol#wps .name, ul#nogos .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ol#wps input.name { min-width: 0; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 1px 5px; margin: 0 -4px; background: none; font: inherit; color: inherit; }
   ol#wps input.name:hover, ol#wps input.name:focus { border-color: var(--line); }
@@ -929,27 +928,21 @@ function drawWps() {
       drawWps(); // 入力中に見送った作り直しをここで行う
     };
     li.querySelector("button").onclick = () => removePoint(e);
+    // スタートだけを置いた状態では、ゴールを置く代わりに周回ルートを作れる。経由地を置いたら出さない
+    if (e.cls === "start" && !goal && !vias.length) {
+      const b = document.createElement("button");
+      b.className = "loop";
+      b.textContent = "周回ルートを作る";
+      b.setAttribute("aria-haspopup", "dialog");
+      b.onclick = openLoopDialog;
+      input.after(b);
+    }
     return li;
   });
   // まだ置いていないスタートとゴールと、経由地を足す欄は、点線の印と地名で探す欄で見せる。経由地の欄はゴールの手前に置く。
   // 経由地はスタートやゴールより先に置いてもよい。ルートはスタートとゴールがそろってから計算する
   rows.splice(goal ? -1 : rows.length, 0, slotRow("via"));
-  const tail = [];
-  if (!goal) {
-    tail.push(slotRow("goal"));
-    // スタートだけを置いた状態では、ゴールを置く代わりに周回ルートを作れる
-    if (start) {
-      const li = document.createElement("li");
-      li.className = "loop";
-      const b = document.createElement("button");
-      b.textContent = "周回ルートを作る";
-      b.setAttribute("aria-haspopup", "dialog");
-      b.onclick = openLoopDialog;
-      li.append(b);
-      tail.push(li);
-    }
-  }
-  $("wps").replaceChildren(...(start ? [] : [slotRow("start")]), ...rows, ...tail);
+  $("wps").replaceChildren(...(start ? [] : [slotRow("start")]), ...rows, ...(goal ? [] : [slotRow("goal")]));
   drawFound();
 }
 
@@ -1800,7 +1793,7 @@ document.addEventListener("click", (e) => {
 }, true);
 $("loopagain").onclick = () => openLoopDialog();
 
-// 条件を入れる画面を開く。前回の条件を入れておく。スタートを置いたあと、地点の一覧のゴールの空欄と、地図のスタートの印、候補の一覧から開く
+// 条件を入れる画面を開く。前回の条件を入れておく。スタートを置いたあと、地点の一覧のスタートの行と、地図のスタートの印、候補の一覧から開く
 function openLoopDialog() {
   if (!start || busy) return;
   let last = {};
