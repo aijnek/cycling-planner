@@ -257,7 +257,10 @@
       zoomImg.src = img.currentSrc || img.src;
       zoomImg.alt = img.alt;
       zoom.showModal();
-      zoom.scrollLeft = (zoom.scrollWidth - zoom.clientWidth) / 2;
+      // 画像の大きさが決まってから中央に寄せる
+      const center = () => { zoom.scrollLeft = (zoom.scrollWidth - zoom.clientWidth) / 2; };
+      center();
+      zoomImg.decode().then(center, center);
     };
     img.addEventListener("click", open);
     img.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
