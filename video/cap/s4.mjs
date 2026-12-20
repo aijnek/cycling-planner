@@ -58,6 +58,6 @@ await S.wait(0.35);
 await S.move(ok.cx, ok.cy, 0.4); await S.wait(0.05); S.mark('save'); await S.click(); await S.wait(2.4);
 console.log(await page.evaluate(() => window.__saved));
 console.log(await page.evaluate(() => document.getElementById('info').innerText.replace(/\n/g, ' ')));
-// 3D試走の収録 (cap/fly.mjs) が使うルート
+// Ride3Dの収録 (cap/fly.mjs) が使うルート
 fs.writeFileSync('data/flyroute.json', await page.evaluate(() => localStorage.getItem('cycling-planner-flyover')));
 await S.finish();

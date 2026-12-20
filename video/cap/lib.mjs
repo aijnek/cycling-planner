@@ -51,8 +51,8 @@ const CLOCK = () => {
 
 const tileDir = path.join(here, 'cache');
 fs.mkdirSync(tileDir, { recursive: true });
-// OSMのタイルは1枚256pxしかない。高解像度で撮ると粗くなるので、きれいに拡大した画像を渡す
-async function osmTile(url) {
+// 地図のタイルは手元に控え、撮り直すときに同じ画像を使う
+async function mapTile(url) {
   const key = path.join(tileDir, createHash('sha1').update(url).digest('hex'));
   if (!fs.existsSync(key + '.png')) {
     const r = await fetch(url, { headers: { 'User-Agent': 'cycling-planner-video/1.0', Referer: ORIGIN + '/' } });
@@ -76,11 +76,11 @@ export async function open({ w = 1440, h = 810, dsf = 8 / 3, url = '/', html = (
   await page.evaluateOnNewDocument(CLOCK);
   if (init) await page.evaluateOnNewDocument(init.fn, init.arg);
   const cdp = await page.createCDPSession();
-  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://tile.openstreetmap.org/*' }, { urlPattern: ORIGIN + url, resourceType: 'Document' }, ...Object.keys(js).map((k) => ({ urlPattern: ORIGIN + k })), ...(api ? [{ urlPattern: ORIGIN + '/api/*' }] : [])] });
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://cyberjapandata.gsi.go.jp/xyz/pale/*' }, { urlPattern: ORIGIN + url, resourceType: 'Document' }, ...Object.keys(js).map((k) => ({ urlPattern: ORIGIN + k })), ...(api ? [{ urlPattern: ORIGIN + '/api/*' }] : [])] });
   cdp.on('Fetch.requestPaused', async ({ requestId, request }) => {
     const ok = (body, type) => cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Access-Control-Allow-Origin', value: '*' }], body: Buffer.from(body).toString('base64') });
     try {
-      if (request.url.includes('tile.openstreetmap.org')) return await ok(await osmTile(request.url), 'image/png');
+      if (request.url.includes('/xyz/pale/')) return await ok(await mapTile(request.url), 'image/png');
       if (request.url.includes('/api/')) {
         const j = await api(new URL(request.url).pathname, request.postData && JSON.parse(request.postData), page);
         return j ? await ok(j, 'application/json') : await cdp.send('Fetch.continueRequest', { requestId });
@@ -98,7 +98,7 @@ export async function open({ w = 1440, h = 810, dsf = 8 / 3, url = '/', html = (
   return { browser, page, cdp, shot };
 }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// 3D試走の地図 (__map)、右上の全体の地図 (__mini)、再生の操作 (__fly) をwindowから読めるようにする
+// Ride3Dの地図 (__map)、右上の全体の地図 (__mini)、再生の操作 (__fly) をwindowから読めるようにする
 export const FLY_HTML = (s) => {
   const t = s.replace('map.addControl(new maplibregl.NavigationControl', 'window.__map = map; window.__fly = { render, at, get pos() { return pos; }, set pos(v) { pos = v; }, total, setPlaying, landmarks: () => landmarks };\nmap.addControl(new maplibregl.NavigationControl')
     .replace('mini.on("resize"', 'window.__mini = mini;\nmini.on("resize"');

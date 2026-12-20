@@ -5,7 +5,8 @@ import s23 from './meta/s2s3.json';
 import s4j from './meta/s4.json';
 import s5j from './meta/s5.json';
 const A = s23 as unknown as Meta, B = s4j as unknown as Meta, L = s5j as unknown as Meta;
-const MAP_CREDIT = '地図 © OpenStreetMap contributors ・ 経路計算 BRouter';
+const MAP_CREDIT = '地図は国土地理院の地理院タイルを加工して作成 ・ 経路のデータ © OpenStreetMap contributors ・ 経路計算 BRouter';
+const PHOTO_CREDIT = MAP_CREDIT.replace('地図は', '地図、航空写真、標高は');
 type Px = (p: number[]) => [number, number];
 
 // 丸い枠で一か所を囲む。r はアプリの座標 [x, y, w, h]
@@ -138,7 +139,7 @@ const Plan: React.FC = () => {
         </div>;
       })() : null}
     </>} />
-    <Credit>{MAP_CREDIT}{F >= XA(MA.photo) ? ' ・ 写真と標高は国土地理院の地理院タイルを加工して作成' : ''}</Credit>
+    <Credit>{F >= XA(MA.photo) ? PHOTO_CREDIT : MAP_CREDIT}</Credit>
   </>;
 };
 
@@ -204,7 +205,7 @@ const Edit: React.FC = () => {
 
 // ---- 45〜52.5秒: 3D
 // 映像の名前、始まりと終わりのコマ、最後のコマ番号、映像の何コマ目から使うか
-const TF = T4 + MB.view3d; // 「3D試走」を押すコマ
+const TF = T4 + MB.view3d; // 「Ride3D」を押すコマ
 const FLY: [string, number, number, number, number][] = [['f5a', TF + 2, 2940, 275, 0], ['f5b', 2940, 3181, 263, 0]];
 const Fly: React.FC = () => {
   const F = useCurrentFrame(); const cut = FLY.find((c) => F < c[2])!;
@@ -269,11 +270,11 @@ const End: React.FC = () => {
     <AbsoluteFill style={{transform: `scale(${interpolate(F, [3288, 3600], [1.0, 1.05])})`}}><Shot name="f6" f={F - 3288} last={323} /></AbsoluteFill>
     <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(27,24,18,.6), rgba(27,24,18,.7))'}} />
     <AbsoluteFill style={{justifyContent: 'center', alignItems: 'center', paddingBottom: 70}}>
-      <div style={{fontWeight: 700, fontSize: 132, letterSpacing: '-0.02em', textShadow: `0 4px 50px ${SHADOW(0.6)}`, ...a(0)}}>Cycling Route Planner</div>
+      <div style={{fontWeight: 700, fontSize: 132, letterSpacing: '-0.02em', textShadow: `0 4px 50px ${SHADOW(0.6)}`, ...a(0)}}>Route Prep</div>
       <div style={{fontWeight: 700, fontSize: 52, marginTop: 22, ...a(1)}}>言葉で直せる自転車のルートプランナー</div>
     </AbsoluteFill>
     <div style={{position: 'absolute', left: 0, right: 0, bottom: 40, textAlign: 'center', fontWeight: 400, fontSize: 20, lineHeight: 1.65, color: 'rgba(255,255,255,.86)', opacity: prog(F, 3350, 3380)}}>
-      地図 © OpenStreetMap contributors ・ 経路計算 BRouter ・ 写真、標高、地名は国土地理院の地理院タイルを加工して作成<br />
+      地図、航空写真、標高、地名は国土地理院の地理院タイルを加工して作成 ・ 経路のデータ © OpenStreetMap contributors ・ 経路計算 BRouter<br />
       データソース：Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）
     </div>
   </AbsoluteFill>;
