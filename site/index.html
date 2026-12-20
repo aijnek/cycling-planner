@@ -48,7 +48,7 @@
     </div>
   </div>
   <!-- 背景の映像のルートを、アプリで取り込んで出した値。ルートや映像を変えたら合わせて直す。映像の出典（国土地理院）はフッターの一覧に載せている -->
-  <p class="hero-note"><span>松本&nbsp;→&nbsp;扉峠&nbsp;→&nbsp;上諏訪　52.9&nbsp;km　獲得標高&nbsp;1,481&nbsp;m</span></p>
+  <p class="hero-note"><span>前橋駅&nbsp;→&nbsp;赤城大沼　32.2&nbsp;km　獲得標高&nbsp;1,366&nbsp;m</span></p>
 </section>
 
 <section class="pains">
@@ -78,9 +78,8 @@
     <article class="feature">
       <div class="feature-text">
         <p class="num">01</p>
-        <h3>車の少ない道を最初から選ぶ</h3>
+        <h3>車の少ない道を優先して選ぶ</h3>
         <p>スタートとゴールを置くだけで、交通量の少ない道を優先し、トンネルを避けたルートを引きます。歩道、登山道、階段は通りません。</p>
-        <p>ルートの線は一般道、幹線道路、未舗装、トンネルで色分けし、それぞれの距離を出すので、車の多い区間が残っていないかをすぐに確かめられます。国道やトンネルを通ってもよいときは、AIにそう伝えると引き直します。</p>
       </div>
       <figure class="feature-media">
         <img src="img/app-quiet.webp" alt="松本から上諏訪へのルートが一般道の色で引かれ、ルート情報に幹線道路やトンネルの距離が出ている画面" loading="lazy" width="1440" height="900">
@@ -106,13 +105,11 @@
     <article class="feature">
       <div class="feature-text">
         <p class="num">03</p>
-        <h3>上りの区間と起伏を走る前に確かめる</h3>
-        <p>標高プロファイルを勾配で色分けし、上りの区間ごとに距離、標高差、平均と最大の勾配を一覧にします。一覧で上りを選ぶと、地図がその上りの区間を大きく映して線を強調します。</p>
-        <p>引いたルートを3D地形と航空写真の上でたどる映像も、計画の途中ですぐに見られます。近くの山、湖、峠、ダムの名前も重ねて出すので、いまどの谷を走っているのかが分かります。</p>
+        <h3>ルートの起伏を3Dで確かめる</h3>
+        <p>引いたルートを3D映像で確認できます。どこで上ってどこで下るのか、峠までの起伏を走る前に確かめられます。</p>
       </div>
       <figure class="feature-media">
-        <img src="img/app-climb.webp" alt="上り区間の一覧で1つを選び、航空写真の立体表示でその上りが山の斜面に強調されている画面" loading="lazy" width="1440" height="900">
-        <img src="img/fly-3.webp" alt="Ride3Dの画面。横手山の斜面と九十九折りの道に、山の名前が重ねて表示されている" loading="lazy" width="1600" height="900">
+        <img src="img/fly-3.webp" alt="Ride3Dの画面。赤城山の尾根と谷の間を九十九折りで上る道に、山や川の名前が重ねて表示されている" loading="lazy" width="1600" height="900">
       </figure>
     </article>
 
@@ -120,7 +117,7 @@
       <div class="feature-text">
         <p class="num">04</p>
         <h3>読み込んだルートの一部だけを変える</h3>
-        <p>読み込んだルートは、マーカーや線をドラッグしたりAIに頼んだりして一部を変えても、計算し直すのは変えた所だけです。ほかの区間は元のルートの道のまま変わりません。</p>
+        <p>読み込んだルートの一部を変更するとき、計算し直す部分を制限し、できるだけ元のルートを保ちます。</p>
       </div>
       <figure class="feature-media">
         <img src="img/gpx-edit.webp" alt="取り込んだルートのうち、途中の一部だけが別の道に引き直された地図" loading="lazy" width="1440" height="900">
@@ -151,7 +148,7 @@
         </li>
         <li>
           <h3>通らない場所を指定する</h3>
-          <p>通りたくない道や交差点を地図上で指定すると、そこを避けてルートを引き直します。ルートの線を別の道までドラッグしたときは、つかんだ所も自動で通らない場所にするので、ルートが元の道に引き戻されません。</p>
+          <p>通りたくない道や交差点を地図上で指定すると、そこを避けてルートを引き直します。</p>
         </li>
         <li>
           <h3>マイルートに残す</h3>
@@ -159,7 +156,7 @@
         </li>
         <li>
           <h3>逆順</h3>
-          <p>スタートとゴールを入れ替えて逆向きのルートにします。取り込んだ線は逆向きにたどり、一方通行を逆走する所だけを計算し直します。</p>
+          <p>スタートとゴールを入れ替えて逆向きのルートにします。一方通行を逆走する所だけを計算し直します。</p>
         </li>
       </ul>
       <div class="more-media">
@@ -227,17 +224,9 @@
 <footer class="foot">
   <div class="wrap">
     <p class="foot-brand">Route Prep</p>
-    <h2>利用しているデータとソフトウェア</h2>
-    <ul>
-      <li>地図、航空写真、標高、住所検索、3Dの地名: <a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>（地理院タイル、最適化ベクトルタイル）</li>
-      <li>経路、補給地点、場所の検索のデータ: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors（ODbL）</li>
-      <li>経路計算: <a href="https://github.com/abrensch/brouter">BRouter</a></li>
-      <li>航空写真を縮小した範囲の衛星画像: Landsat8画像（GSI,TSIC,GEO Grid/AIST）、Landsat8画像（courtesy of the U.S. Geological Survey）、海底地形（GEBCO）</li>
-      <li>立体表示とRide3Dの表示: <a href="https://maplibre.org/">MapLibre GL JS</a>、<a href="https://github.com/protomaps/PMTiles">PMTiles</a></li>
-      <li>場所の検索: Nominatim</li>
-    </ul>
+    <p class="credit">地図、航空写真、標高: 国土地理院　経路のデータ: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors</p>
     <p class="license">ソースコードは <a href="https://github.com/aijnek/cycling-planner">GitHub</a> で公開しています（MITライセンス）。</p>
-    <p class="license legal"><a href="/terms.html">利用規約</a><a href="/privacy.html">プライバシーポリシー</a></p>
+    <p class="license legal"><a href="/terms.html">利用規約</a><a href="/privacy.html">プライバシーポリシー</a><a href="/credits.html">利用しているデータとソフトウェア</a></p>
   </div>
 </footer>
 
