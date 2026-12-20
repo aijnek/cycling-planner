@@ -625,6 +625,8 @@ const JOINT_NAME = "元のルートとの接続点"; // server.jsと同じ値
 let track = null;     // 取り込んだGPXの軌跡 [[lat, lon, ele]]。地点のatはこの配列の番号で、atのある地点が続く区間は軌跡をそのまま使う。
                       // 通らない場所に掛かって計算し直した区間は、その始まりの地点にサーバーがoutを付ける
 let trackReversed = false; // 軌跡が取り込んだ向きと逆か。逆の間、サーバーは一方通行を逆走する所だけ軌跡を使わずに計算する
+let trackWays = null; // 「ベースとして設定」した軌跡の道路の情報 [[距離 (m), タグ]] (サーバーが返すルートの ways)。
+                      // 軌跡と一緒に送ると、サーバーは軌跡を道路に照合し直さない。GPXを取り込んだときはnull
 let nogos = [];       // 通らない場所の中心 {lat, lon}。半径はNOGO_RADIUS_M
 const NOGO_RADIUS_M = 50, NOGO_MAX = 20; // server.jsと同じ値
 const NOGO_NOTE = "通らない場所を避ける経路が見つからないため、通らない場所を考慮せずに計算しました。";
@@ -651,7 +653,7 @@ const prefs = { ...DEFAULT_PREFS };
 
 const undoStack = [], redoStack = [];
 
-const snapshot = () => ({ start, goal, vias: [...vias], pins: [...pins], nogos: [...nogos], prefs: { ...prefs }, track, trackReversed, routeName, route: routePending ? null : route });
+const snapshot = () => ({ start, goal, vias: [...vias], pins: [...pins], nogos: [...nogos], prefs: { ...prefs }, track, trackReversed, trackWays, routeName, route: routePending ? null : route });
 
 // 地点や条件を変える直前に呼ぶ
 function checkpoint() {
@@ -670,6 +672,7 @@ function restore(from, to) {
 // 控えた状態sにする。元に戻す・やり直すのほか、ブラウザに残したルートを開くときにも使う
 function setState(s) {
   ({ start, goal, vias, pins, nogos, track, trackReversed, routeName } = s);
+  trackWays = s.trackWays ?? null;
   Object.assign(prefs, s.prefs);
   if (!s.route && start && goal) return reroute(); // ルートを控えていなかった状態は計算し直す
   routeSeq++; // 計算中の結果で上書きされないようにする
@@ -1364,7 +1367,7 @@ async function reroute(note = "", then) {
     const r = await fetch("/api/route", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ waypoints: [start, ...vias, goal], prefs, nogos, track: usedTrack(), reversed: trackReversed }),
+      body: JSON.stringify({ waypoints: [start, ...vias, goal], prefs, nogos, track: usedTrack(), ways: usedTrack() && trackWays, reversed: trackReversed }),
     });
     const j = await answer(r);
     if (seq !== routeSeq) return;
@@ -1642,6 +1645,12 @@ $("reverse").onclick = () => {
   // outは計算し直す区間の始まりの地点に付くので、逆順では同じ区間の反対側の地点に付け替える
   setPoints(pts.map(({ out, ...p }, i) => ({ ...p, ...(track && p.at != null && { at: last - p.at }), ...(pts[i + 1]?.out && { out: true }) })));
   if (track) [track, trackReversed] = [track.toReversed(), !trackReversed];
+  // 逆向きに通ると、道の向きに逆らうかどうか (reversedirection) も入れ替わる
+  trackWays = trackWays?.toReversed().map(([m, t]) => {
+    if (!t) return [m, t];
+    const { reversedirection, ...rest } = t;
+    return [m, reversedirection === "yes" ? rest : { ...rest, reversedirection: "yes" }];
+  }) ?? null;
   reroute();
 };
 
@@ -1652,6 +1661,7 @@ $("clear").onclick = () => {
   vias = [];
   pins = [];
   track = null;
+  trackWays = null;
   nogos = [];
   routeName = "";
   Object.assign(prefs, DEFAULT_PREFS);
@@ -1712,6 +1722,7 @@ function showLoop(c) {
   routePending = false;
   setPoints(c.waypoints);
   track = null;
+  trackWays = null;
   trackReversed = false;
   routeName = "";
   nogos = c.route.nogos;
@@ -1924,7 +1935,7 @@ async function namePlaces(points) {
 
 
 // 点の列ptsを新しい軌跡にして、変更がまだない状態にする。savedは途中の地点 {lat, lon, name?}
-function loadTrack({ pts, sparse = false, endNames, vias: saved }, note) {
+function loadTrack({ pts, sparse = false, endNames, vias: saved, ways }, note) {
   // 長い直線の途中でも変更の端を置けるように、50mを超える間隔は点で埋める
   if (!sparse) {
     pts = pts.flatMap((c, i) => {
@@ -1945,6 +1956,7 @@ function loadTrack({ pts, sparse = false, endNames, vias: saved }, note) {
   }
   // 点の少ないルート (rte) は曲がり角だけの一覧なので、経由地として道をつなぐ
   track = sparse ? null : pts;
+  trackWays = (!sparse && ways) || null;
   trackReversed = false;
   const point = (at, name) => ({ lat: pts[at][0], lon: pts[at][1], ...(!sparse && { at }), ...(name && { name }) });
   const last = pts.length - 1;
@@ -1998,6 +2010,7 @@ $("base").onclick = () => {
   nogos = []; // 線を元の道から外す役目を終えているので消す。書き出すGPXにも入らない
   loadTrack({
     pts: route.coords,
+    ways: route.ways, // 道路の情報を引き継ぎ、サーバーが軌跡を道路に照合し直さないようにする
     endNames: [pts[0].name, pts.at(-1).name],
     vias: pts.slice(1, -1),
   }, "ベースとして設定しました");
@@ -2500,6 +2513,7 @@ async function send(retry) {
         prefs,
         pins,
         track: usedTrack(),
+        ways: usedTrack() && trackWays,
         reversed: trackReversed,
         nogos,
         stats: route?.stats ?? null,

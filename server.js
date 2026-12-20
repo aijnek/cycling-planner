@@ -81,6 +81,34 @@ function normTrack(track) {
   return track;
 }
 
+// ルートの道路の情報 [[距離 (m), タグ], ...]。画面が「ベースとして設定」で、計算済みのルートの ways を軌跡と一緒に送る。
+// あれば取り込んだ軌跡を道路に照合せず、これを使う。軌跡が無ければ使わない
+function normWays(ways, track) {
+  if (ways == null || !track) return null;
+  const ok = Array.isArray(ways) && ways.length >= 1 && ways.length <= 40000 && ways.every((w) =>
+    Array.isArray(w) && Number.isFinite(w[0]) && w[0] >= 0 && (w[1] === null || (typeof w[1] === "object" && !Array.isArray(w[1]) &&
+      Object.values(w[1]).every((v) => typeof v === "string"))));
+  if (!ok) throw new BadRequest("ルートの道路の情報が不正です");
+  return ways;
+}
+
+// ルートの道路の情報 ways を、区間の行rowsから作る。画面に返して送り返されるので、集計や区間分けに使うタグだけにする。
+// reversedirection は道の向きに逆らって通るか (BRouterが付ける)。逆順で向きが変わるので、画面が付け替える
+const WAY_KEYS = ["highway", "surface", "tracktype", "tunnel", "bridge", "oneway", "oneway:bicycle", "junction", "reversedirection",
+  ...["cycleway", "cycleway:left", "cycleway:right"].flatMap((k) => [k, `${k}:oneway`])];
+const waysOf = (rows) => rows.map(({ m, tags }) => [+m.toFixed(1), tags && Object.fromEntries(WAY_KEYS.flatMap((k) => (tags[k] ? [[k, tags[k]]] : [])))]);
+
+// 軌跡trackの道路の情報を ways から作る。返す形は matchRoads と同じ。waysの距離の合計を軌跡の長さに合わせる
+function waysToRoads(track, ways) {
+  const cum = [0];
+  for (let i = 1; i < track.length; i++) cum.push(cum[i - 1] + meters(track[i - 1], track[i]));
+  const scale = cum.at(-1) / (ways.reduce((s, [m]) => s + m, 0) || 1);
+  const segs = [];
+  let m = 0;
+  for (const [len, tags] of ways) segs.push({ s0: m * scale, s1: (m += len) * scale, tags });
+  return { cum, segs };
+}
+
 // ルートの線 [[lat, lon], ...]。計算したルートは取り込んだ軌跡より点が多いことがあるので、上限を広く取る
 function normLine(line) {
   const ok = Array.isArray(line) && line.length >= 2 && line.length <= 40000 && line.every((c) =>
@@ -234,6 +262,7 @@ async function computeRoute(waypoints, prefs, nogos = []) {
     coords: route.coords,
     road: roadSections(route.rows, route.coords),
     structures: structureSections(route.rows, route.coords),
+    ways: waysOf(route.rows),
     stats: {
       distance_km: toKm(+route.props["track-length"]),
       ascent_m: +route.props["filtered ascend"],
@@ -436,6 +465,7 @@ function trackLeg(track, from, to, roads) {
     imported: true,
     road: roadSections(rows, coords),
     structures: structureSections(rows, coords),
+    ways: waysOf(rows),
     stats: { distance_km: m / 1000, ascent_m: ascentOf(coords), ...roadStats(rows) },
   };
 }
@@ -536,8 +566,8 @@ function detourWrongWay(waypoints, nogos, track, roads) {
 
 // 地点のatは取り込んだ軌跡の何番目の点かを表す。atが増えていく2地点の間は軌跡をそのまま使い、残りだけを計算する
 // reversedは、軌跡が取り込んだ向きと逆になっているか。逆なら、一方通行を逆走する所は軌跡を使わずに計算する
-async function planRoute(waypoints, prefs, nogos, track, reversed) {
-  return finishRoute(await (track ? planOnTrack(waypoints, prefs, nogos, track, reversed) : computeRoute(waypoints, prefs, nogos)));
+async function planRoute(waypoints, prefs, nogos, track, reversed, ways) {
+  return finishRoute(await (track ? planOnTrack(waypoints, prefs, nogos, track, reversed, ways) : computeRoute(waypoints, prefs, nogos)));
 }
 
 // 計算したルートに、画面とAIに返す情報 (地理院の標高、往復、上り区間、ルート沿いの地点) を足す
@@ -590,7 +620,7 @@ function climbStats(coords, source) {
   };
 }
 
-async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
+async function planOnTrack(waypoints, prefs, nogos, track, reversed, ways) {
   for (const w of waypoints) {
     if (w.at === undefined) continue;
     if (w.at >= track.length) throw new BadRequest("atが取り込んだルートの範囲を超えています");
@@ -600,7 +630,8 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
   const shown = detourNogos(waypoints, nogos, track); // 画面に返す地点
   const kept = (list) => list.some((w, i) => w.at < list[i + 1]?.at && !w.out);
   // BRouterに接続できなくても取り込んだルートは表示できるように、照合の失敗は不明として扱う
-  const roads = kept(shown) ? await matchTrack(track).catch((e) => (console.error(e), null)) : null;
+  // 画面から道路の情報を受け取っていれば (ベースとして設定した軌跡)、照合しない
+  const roads = !kept(shown) ? null : ways ? waysToRoads(track, ways) : await matchTrack(track).catch((e) => (console.error(e), null));
   let hidden = new Set(), computed = new Set();
   waypoints = shown;
   if (reversed && roads) ({ waypoints, hidden, computed } = detourWrongWay(shown, nogos, track, roads));
@@ -628,8 +659,9 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
   const coords = [];
   const wpIndex = waypoints.map(() => null); // 各地点がcoordsの何番目か。計算した区間の途中の地点は分からないのでnull
   const sum = { km: 0, imported: 0, ascent: 0, tunnel: 0, unpaved: 0, busy: 0, unknown: 0 };
-  const tunnels = [], byHighway = {}, road = [], structures = [];
+  const tunnels = [], byHighway = {}, road = [], structures = [], wayList = [];
   legs.forEach((leg, i) => {
+    wayList.push(...leg.ways);
     wpIndex[parts[i].from] = coords.length;
     for (const r of leg.road) road.push({ ...r, from: r.from + coords.length, to: r.to + coords.length });
     for (const r of leg.structures) structures.push({ from: r.from + coords.length, to: r.to + coords.length });
@@ -652,6 +684,7 @@ async function planOnTrack(waypoints, prefs, nogos, track, reversed) {
     coords,
     road: mergeSections(road),
     structures,
+    ways: wayList,
     waypoints: shown, // 接続点を足したり動かしたりした結果
     nogos,
     wpIndex: wpIndex.filter((_, i) => !hidden.has(waypoints[i])),
@@ -1227,6 +1260,7 @@ async function chat(body, emit, signal) {
   if (messages.at(-1).role !== "user") throw new BadRequest("最後のメッセージはuserにしてください");
 
   const track = normTrack(body.track);
+  const ways = normWays(body.ways, track);
   const state = {
     route_points: normPoints(body.points ?? [], 0, 42),
     preferences: normPrefs(body.prefs),
@@ -1258,7 +1292,7 @@ async function chat(body, emit, signal) {
     const prefs = normPrefs(input.preferences);
     emit({ type: "step", text: `ルートを計算 (経由地${waypoints.length - 2}点)` });
     const nogos = normPoints(input.no_go_areas ?? [], 0, 20);
-    const route = await planRoute(waypoints, prefs, nogos, track, body.reversed === true);
+    const route = await planRoute(waypoints, prefs, nogos, track, body.reversed === true, ways);
     emit({ type: "plan", waypoints: route.waypoints ?? waypoints, prefs, route });
     emit({ type: "step", text: `→ ${route.stats.distance_km} km / 獲得標高 ${route.stats.ascent_m ?? "-"} m` });
     return route.stats;
@@ -1381,8 +1415,11 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": file.type });
       res.end(file.body);
     } else if (req.method === "POST" && req.url === "/api/route") {
-      const body = await readJson(req);
-      json(200, await planRoute(normPoints(body.waypoints, 2, 40), normPrefs(body.prefs), normPoints(body.nogos ?? [], 0, 20), normTrack(body.track), body.reversed === true));
+      const body = await readJson(req, 2_000_000); // ベースとして設定した軌跡は道路の情報 (ways) も付くので大きい
+      {
+        const track = normTrack(body.track);
+        json(200, await planRoute(normPoints(body.waypoints, 2, 40), normPrefs(body.prefs), normPoints(body.nogos ?? [], 0, 20), track, body.reversed === true, normWays(body.ways, track)));
+      }
     } else if (req.method === "POST" && req.url === "/api/loops") {
       const body = await readJson(req);
       const { target, bearing } = normLoopTarget(body);
@@ -1408,7 +1445,7 @@ const server = http.createServer(async (req, res) => {
         usage: used === null ? null : { used, limit: login.LIMIT },
       });
     } else if (req.method === "POST" && req.url === "/api/chat") {
-      const body = await readJson(req);
+      const body = await readJson(req, 2_000_000);
       const user = login && await login.userOf(req.headers[TOKEN_HEADER]);
       if (login && !user) throw new Unauthorized("ログインが必要です");
       const used = login && await login.useOnce(user); // 上限に達していればここで断る
