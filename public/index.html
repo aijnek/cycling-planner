@@ -135,6 +135,7 @@
   #pins span { display: inline-flex; align-items: center; background: var(--bg); border-radius: var(--radius-sm); padding: 1px 2px 1px 8px; font-size: 12.5px; }
   #compose { display: flex; gap: 6px; }
   textarea { flex: 1; resize: none; border: 1px solid var(--border-strong); border-radius: var(--radius-md); padding: 7px 9px; background: var(--surface); }
+  textarea:disabled { background: var(--bg); }
   #send { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
   /* ルートを消すボタンは、押し間違えないように右端へ離し、赤で見分けられるようにする */
   #clear { margin-left: auto; color: var(--danger); border-color: var(--brick-100); }
@@ -2369,6 +2370,7 @@ const TOKEN_HEADER = "X-User-Token";
 let login = null; // サーバーから受け取るログイン先 {domain, clientId}。ログインが要らなければnull
 let auth = null;  // {access, refresh, exp}: アクセストークン、更新用のトークン、アクセストークンの期限 (ミリ秒)
 let usage = null; // {used, limit}: 今月AIへ依頼した回数と上限
+const MSG_PLACEHOLDER = $("msg").placeholder;
 try { auth = JSON.parse(localStorage.getItem(AUTH_KEY)); } catch {}
 
 const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -2395,6 +2397,18 @@ function drawLogin() {
   $("compose").hidden = !!needed;
   $("usage").hidden = !(login && auth && usage);
   if (usage) $("usage").firstChild.textContent = `今月の残り ${Math.max(0, usage.limit - usage.used)}回`;
+  // 今月の回数を使い切ったら、送っても断られるので入力欄と送信ボタンを使えなくする
+  const out = noAiLeft();
+  $("msg").disabled = out;
+  $("send").disabled = out || busy;
+  $("msg").placeholder = !out ? MSG_PLACEHOLDER
+    : usage.limit === 0 ? "いまはAIへの依頼を受け付けていません"
+    : `今月のAIへの依頼は上限の${usage.limit}回に達しました。来月になるとまた使えます`;
+}
+
+// ログインしていて、今月の残りが0回のときtrue
+function noAiLeft() {
+  return !!(login && auth && usage && usage.used >= usage.limit);
 }
 
 // Cognitoのトークンの窓口に問い合わせる。失敗したらnull
@@ -2499,7 +2513,7 @@ function clearChat() {
 // retryは、失敗した依頼をやり直すときの依頼文。入力欄ではなくこの文を、吹き出しを足さずにもう一度送る
 async function send(retry) {
   const text = retry ?? $("msg").value.trim();
-  if (!text || busy) return;
+  if (!text || busy || noAiLeft()) return;
   busy = true;
   $("send").disabled = true;
   $("base").disabled = $("reverse").disabled = true;
@@ -2617,7 +2631,7 @@ async function send(retry) {
     loadSession(); // 失敗した依頼は回数に数えないので、残りの回数を取り直す
   }
   busy = false;
-  $("send").disabled = false;
+  drawLogin(); // 送信ボタンを戻す。残りが0回になっていれば使えないままにする
   drawSide();
   if (answerEl) scrollLog(); // 操作できるようになってサイドパネルの高さが変わっても、回答の先頭を表示したままにする
 }
