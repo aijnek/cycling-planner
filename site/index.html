@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Route Prep | 引いたルートを3Dで走ってみる自転車のルートプランナー</title>
-<meta name="description" content="車の少ない道で自転車のルートを引き、AIへの言葉の依頼で直せます。上りの区間と勾配を確かめ、国土地理院の航空写真と地形の上を3Dでたどれます。">
+<title>Route Prep | のんびり走りたい人のサイクリングルートプランナー</title>
+<meta name="description" content="のんびり走りたい人のサイクリングルートプランナー。車の少ない道でルートを引き、AIへの言葉の依頼で直せます。上りの区間と勾配を確かめ、国土地理院の航空写真と地形の上を3Dでたどれます。">
 <meta property="og:title" content="Route Prep">
-<meta property="og:description" content="引いたルートを3Dで走ってみる自転車のルートプランナー">
+<meta property="og:description" content="のんびり走りたい人のサイクリングルートプランナー">
 <!-- 本番では https://routeprep.app/about/ で配る。リンクプレビューは相対パスを解決しないことが多いので、og:image と og:url は絶対URLにする -->
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://routeprep.app/about/">
@@ -43,15 +43,13 @@
   <video class="hero-bg" src="media/fly-loop.mp4" poster="img/hero-poster.webp" autoplay muted loop playsinline aria-hidden="true"></video>
   <div class="hero-shade"></div>
   <div class="wrap hero-inner">
-    <p class="eyebrow">日本の峠と山道を走る人のためのルートプランナー</p>
-    <h1>引いたルートを<br>3Dで走ってみる</h1>
-    <p class="lead">車の少ない道でルートを引き、言葉で頼めばAIが組み直します。<br>できたルートは国土地理院の航空写真と地形の上を3Dでたどれます。</p>
+    <h1>のんびり走りたい人の<br>サイクリング<wbr>ルートプランナー</h1>
     <div class="cta">
       <a class="btn" href="/">使ってみる</a>
-      <a class="btn btn-ghost" href="#video">1分の紹介動画を見る</a>
     </div>
   </div>
-  <p class="hero-credit">航空写真、標高、地名: 国土地理院</p>
+  <!-- 背景の映像のルートを、アプリで取り込んで出した値。ルートや映像を変えたら合わせて直す。映像の出典（国土地理院）はフッターの一覧に載せている -->
+  <p class="hero-note"><span>松本&nbsp;→&nbsp;扉峠&nbsp;→&nbsp;上諏訪　52.9&nbsp;km　獲得標高&nbsp;1,481&nbsp;m　最高地点&nbsp;1,751&nbsp;m</span></p>
 </section>
 
 <section class="pains">
@@ -117,9 +115,8 @@
     <article class="feature rev">
       <div class="feature-text">
         <p class="num">04</p>
-        <h3>言葉で頼んでルートを直す</h3>
-        <p>「獲得標高を1,500mくらいに」「近くの峠を経由して」「経由地2を外して」のように頼むと、AIが経由地を選んでルートを組み直します。上りの区間や補給地点もAIが見ているので、坂のきつさや立ち寄り先も頼めます。</p>
-        <p>返事には未舗装の距離や交通量の多い区間など、走る前に知っておきたい点も入ります。峠や林道が通行止めになっていないかは、必要に応じてWebで調べます。</p>
+        <h3>AIにルートの調整を頼む</h3>
+        <p>「獲得標高を1,500mくらいに」「近くの峠を経由して」「道の駅で休憩したい」のように頼むと、AIが経由地を選んでルートを組み直します。上りの区間や補給地点もAIが見ているので、坂のきつさや立ち寄り先も頼めます。</p>
         <ul class="examples" aria-label="依頼の例">
           <li>峠を越えてビーナスラインを走りたい。獲得標高は1,500mくらいで</li>
           <li>きつすぎない峠を1つ入れて</li>
@@ -200,7 +197,7 @@
         </li>
         <li>
           <h3>通らない場所を指定する</h3>
-          <p>通りたくない道や交差点を地図上で指定すると、そこを避けてルートを引き直します。ルートの線をドラッグしたときも、元の道に戻らない経路を選びます。</p>
+          <p>通りたくない道や交差点を地図上で指定すると、そこを避けてルートを引き直します。ルートの線を別の道までドラッグしたときは、つかんだ所も自動で通らない場所にするので、ルートが元の道に引き戻されません。</p>
         </li>
         <li>
           <h3>マイルートに残す</h3>
@@ -228,7 +225,6 @@
 <section id="video" class="video">
   <div class="wrap">
     <h2 class="sec-title">1分でわかる紹介動画</h2>
-    <p class="sec-lead">ルートを引いてAIに峠を経由させ、上りと地形を確かめてから3Dで走ってみるまでの流れです。周回ルートの候補とGPXの直し方も入っています。</p>
     <div class="video-frame">
       <video src="media/intro.mp4" poster="img/intro-poster.webp" controls preload="none" playsinline></video>
     </div>
