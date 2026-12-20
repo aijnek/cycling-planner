@@ -6,7 +6,7 @@
 let db = null;
 
 const open = () => new Promise((resolve, reject) => {
-  const r = indexedDB.open("cycling-planner", 1);
+  const r = indexedDB.open("route-prep", 1);
   r.onupgradeneeded = () => {
     r.result.createObjectStore("work");
     r.result.createObjectStore("routes", { keyPath: "name" });

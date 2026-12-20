@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ride3D</title>
+<title>Ride3D | Route Prep</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&display=swap">
@@ -120,7 +120,7 @@ async function loadRoute() {
   }
   if (!q.has("sample")) {
     try {
-      const r = JSON.parse(localStorage.getItem("cycling-planner-flyover"));
+      const r = JSON.parse(localStorage.getItem("route-prep-flyover"));
       if (r?.coords?.length > 1) return r;
     } catch {}
   }
@@ -129,7 +129,7 @@ async function loadRoute() {
 }
 
 const { name, coords, road, pois, eleSource } = await loadRoute(); // coords: [[lat, lon, ele]]、eleSource: 標高の出所 (server.jsのele_source)、road: 道路の種類の区間 [{from, to: coordsの番号, kinds}]、pois: 補給・休憩地点
-if (name) document.title = `${name} | Ride3D`; // ルートの名前は画面には出さず、タブの名前にする
+if (name) document.title = `${name} | Ride3D | Route Prep`; // ルートの名前は画面には出さず、タブの名前にする
 
 // ルートの線はメイン画面と同じく道路の種類で塗り分ける。道路の情報がなければ (サンプルや古いタブから開いたとき) 一般道の色の1本の線にする
 const routeLine = {

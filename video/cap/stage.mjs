@@ -75,7 +75,7 @@ export async function stage(name, opt) {
 // AIの応答は data/ に録っておいた実際のやりとりを、待ち時間を縮めて流す
 // ls は収録の前に入れておく localStorage の値 (前の収録で残った値で画面が変わらないようにする)
 export const API = ({ routeMs, loopMs = 0, chat, ls = {} }) => {
-  for (const [k, v] of Object.entries({ 'cycling-planner-sizes': '{}', 'cycling-planner-loop': '{}', 'cycling-planner-export-format': 'gpx', 'cycling-planner-pois': 'on', ...ls })) localStorage.setItem(k, v);
+  for (const [k, v] of Object.entries({ 'route-prep-sizes': '{}', 'route-prep-loop': '{}', 'route-prep-export-format': 'gpx', 'route-prep-pois': 'on', ...ls })) localStorage.setItem(k, v);
   const real = window.fetch.bind(window);
   const later = (ms) => new Promise((r) => setTimeout(r, ms));
   window.fetch = async (url, o) => {

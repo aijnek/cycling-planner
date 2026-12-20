@@ -12,7 +12,7 @@ const html = (s) => {
   return t.replace('</style>', `.landmark{font-size:${hide ? 22 : 20}px!important}:root{--mini:234px!important}#panel,#roadlegend{zoom:1.3}#panel{bottom:20px!important}${hide ? '#panel,#roadlegend,#mini,.maplibregl-ctrl-bottom-right{display:none!important}' : ''}</style>`);
 };
 const loaded = () => __map.areTilesLoaded() && (!window.__mini || __mini.areTilesLoaded());
-const S = await stage(name, { w: 1920, h: 1080, dsf: process.env.FAST ? 1 : 2, url: '/flyover', html, ready: loaded, init: { fn: (x) => localStorage.setItem('cycling-planner-flyover', x), arg: fs.readFileSync('data/flyroute.json', 'utf8') } });
+const S = await stage(name, { w: 1920, h: 1080, dsf: process.env.FAST ? 1 : 2, url: '/flyover', html, ready: loaded, init: { fn: (x) => localStorage.setItem('route-prep-flyover', x), arg: fs.readFileSync('data/flyroute.json', 'utf8') } });
 const { page } = S;
 await page.waitForFunction(() => window.__fly && __map.loaded(), { timeout: 60000 });
 await page.evaluate(() => { __map.setLayoutProperty('labels', 'text-size', ['match', ['get', 'vt_code'], [210, 220, 800], 20, 17]); });
