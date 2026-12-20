@@ -241,7 +241,29 @@
   </div>
 </footer>
 
+<dialog class="zoom" aria-label="拡大した画像">
+  <button type="button" class="zoom-close" aria-label="閉じる">×</button>
+  <img alt="">
+</dialog>
+
 <script>
+  // 主な特徴とそのほかの機能の画像は、押すと画面いっぱいに拡大する。縦長の画面では高さに合わせ、横に動かして見る
+  const zoom = document.querySelector(".zoom");
+  const zoomImg = zoom.querySelector("img");
+  document.querySelectorAll(".feature-media img, .more-media img").forEach((img) => {
+    img.tabIndex = 0;
+    img.setAttribute("role", "button");
+    const open = () => {
+      zoomImg.src = img.currentSrc || img.src;
+      zoomImg.alt = img.alt;
+      zoom.showModal();
+      zoom.scrollLeft = (zoom.scrollWidth - zoom.clientWidth) / 2;
+    };
+    img.addEventListener("click", open);
+    img.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+  });
+  zoom.addEventListener("click", () => zoom.close());
+
   // 動きを減らす設定の人には背景の映像を止め、静止画だけを見せる
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const v = document.querySelector(".hero-bg");
