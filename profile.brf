@@ -1,5 +1,5 @@
 # Based on BRouter's trekking.brf (https://github.com/abrensch/brouter), with
-# tunnel / traffic switches added for cycling-planner.
+# tunnel / traffic switches added for Route Prep.
 # *** The trekking profile is for slow travel
 # *** and avoiding car traffic, but still with
 # *** a focus on approaching your destination
@@ -18,7 +18,7 @@ assign   stick_to_cycleroutes     = false  # %stick_to_cycleroutes% | Set true t
 assign   use_proposed_cycleroutes = false  # %use_proposed_cycleroutes% | Set to true to consider proposed and regular cycleroutes as equals | boolean
 assign   avoid_unsafe             = false  # %avoid_unsafe% | Set true to avoid standard highways | boolean
 
-# cycling-planner parameters. server.js rewrites these two values per request.
+# Route Prep parameters. server.js rewrites these two values per request.
 assign   avoid_tunnels            = true
 assign   traffic_level            = 1      # 0 = normal, 1 = low traffic, 2 = very low traffic
 
@@ -107,7 +107,7 @@ assign ispaved = or surface=paved|asphalt|concrete|paving_stones|sett smoothness
 assign isunpaved = not or ispaved or ( and surface= smoothness= ) or surface=fine_gravel|cobblestone smoothness=intermediate|bad
 assign probablyGood = or ispaved and ( or isbike highway=footway ) not isunpaved
 
-# cycling-planner additions
+# Route Prep additions
 # tunnel=yes is tested first so that the tag stays in the route messages (used for the tunnel stats) even when avoid_tunnels is off
 assign tunnel_penalty = if tunnel=yes then ( if avoid_tunnels then 20 else 0 ) else 0
 assign busy_road_penalty =
@@ -300,7 +300,7 @@ assign costfactor
   else if ( highway=proposed|abandoned|construction ) then   10000
 
   #
-  # cycling-planner: never route over sidewalks, footpaths, hiking trails or steps.
+  # Route Prep: never route over sidewalks, footpaths, hiking trails or steps.
   # Only ways explicitly signed for bicycles (bicycle=designated) stay usable.
   #
   else if ( highway=steps ) then 10000
@@ -362,7 +362,7 @@ assign costfactor
     else if ( tracktype=grade3 ) then ( if probablyGood then 1.5 else 3.0 )
     else if ( tracktype=grade4 ) then ( if probablyGood then 2.0 else 5.0 )
     else if ( tracktype=grade5 ) then ( if probablyGood then 3.0 else 5.0 )
-    # cycling-planner: untagged paths/footways are mostly hiking trails in Japan
+    # Route Prep: untagged paths/footways are mostly hiking trails in Japan
     else if ( highway=path|footway  ) then ( if probablyGood then 1.0 else 15.0 )
     else                              ( if probablyGood then 1.0 else 5.0 )
   )

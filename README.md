@@ -88,7 +88,7 @@ npm start
 | `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID` | 設定すると、APIキーを使わず、AWSの実行ロールでClaudeに認証する（Workload Identity Federation）。Claude Consoleで作ったルールのIDと組織のID | なし（`ANTHROPIC_API_KEY` を使う） |
 | `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` | 上の認証で使うサービスアカウントのIDと、ワークスペースのID。ワークスペースは、ルールが複数のワークスペースを対象にしているときに指定する | なし |
 | `NOMINATIM_URL` | 場所の検索に使うNominatimのURL。`off` にするとNominatimを使わず、国土地理院の住所検索だけにする | `https://nominatim.openstreetmap.org` |
-| `GEOCODER_USER_AGENT` | 場所の検索で名乗るUser-Agent | `cycling-planner (https://github.com/aijnek/cycling-planner)` |
+| `GEOCODER_USER_AGENT` | 場所の検索で名乗るUser-Agent | `route-prep (https://github.com/aijnek/cycling-planner)` |
 | `MAX_ROUTE_KM` | 1回の計算で受け付ける、地点の間の直線距離の合計（km） | `300` |
 | `COGNITO_USER_POOL_ID` | 設定すると、AIへの依頼にログインを求める。CognitoのユーザープールのID | なし（ログインなしで使える） |
 | `COGNITO_CLIENT_ID`, `COGNITO_DOMAIN` | ログインに使うアプリクライアントのIDと、ログイン画面のドメイン。ログインを求めるときは必須 | なし |

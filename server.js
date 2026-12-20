@@ -1131,7 +1131,7 @@ const TOOLS = [
 //   同じAPIの別のサーバーのURLか、"off" (Nominatimを使わず、地理院の住所検索だけにする) を入れる
 // - 利用者を示すUser-Agentを付ける (GEOCODER_USER_AGENT で変えられる)
 const NOMINATIM = process.env.NOMINATIM_URL === "off" ? null : (process.env.NOMINATIM_URL || "https://nominatim.openstreetmap.org").replace(/\/$/, "");
-const GEOCODER_USER_AGENT = process.env.GEOCODER_USER_AGENT || "cycling-planner (https://github.com/aijnek/cycling-planner)";
+const GEOCODER_USER_AGENT = process.env.GEOCODER_USER_AGENT || "route-prep (https://github.com/aijnek/cycling-planner)";
 
 async function getPlaces(base, params) {
   const url = new URL(base);

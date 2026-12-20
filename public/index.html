@@ -440,7 +440,7 @@ const layersControl = L.control.layers({ "地図": street, "航空写真": photo
 const reliefSwitch = layersControl.getContainer().querySelector(".leaflet-control-layers-overlays");
 reliefSwitch.querySelector("label").title = "地形を立体的に表示します。地図の上での編集は、立体表示を切ってから行います";
 // ルート沿いの補給・休憩地点 (種類ごとの名前と色はroute-view.js)。印は凡例のチェックで消せ、選んだ状態は次に開いたときも使う
-const POIS_KEY = "cycling-planner-pois";
+const POIS_KEY = "route-prep-pois";
 let showPois = true;
 try { showPois = localStorage.getItem(POIS_KEY) !== "off"; } catch {}
 const pois = L.layerGroup();
@@ -523,7 +523,7 @@ view3dControl.onAdd = () => {
     e.preventDefault();
     if (!route || routePending || choosing()) return;
     try {
-      localStorage.setItem("cycling-planner-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords, road: route.road, pois: route.pois, eleSource: route.ele_source }));
+      localStorage.setItem("route-prep-flyover", JSON.stringify({ name: routeName || defaultRouteName(), coords: route.coords, road: route.road, pois: route.pois, eleSource: route.ele_source }));
     } catch {
       return setStatus("ルートが大きすぎてRide3Dに渡せません", true);
     }
@@ -1547,7 +1547,7 @@ $("search").onsubmit = async (e) => {
 
 // ---- 周回ルートの候補 ----
 
-const LOOP_KEY = "cycling-planner-loop"; // 前回入れた条件 {km, ascent, dir}
+const LOOP_KEY = "route-prep-loop"; // 前回入れた条件 {km, ascent, dir}
 let loopSeq = 0;     // 条件の画面を閉じたあとに届いた結果を使わないため
 let loopRows = null; // 一覧に行を作ってある候補 (loops)
 let loopClickAt = 0; // 候補の行を最後にクリックした時刻
@@ -1739,7 +1739,7 @@ function readGpx(text) {
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
   // このアプリで書き出したGPXは、typeでどの地点かが分かる
   // ほかのウェイポイントは曲がり角の案内なので、端の名前にも使わない
-  const isOwn = doc.documentElement.getAttribute("creator") === "cycling-planner";
+  const isOwn = doc.documentElement.getAttribute("creator") === "route-prep";
   const own = isOwn ? all.filter((p) => /^(start|via|goal)$/.test(p.type)) : [];
   const wpts = isOwn ? [] : all.filter((p) => p.name);
   const endName = (el, at) => nameOf(el) ??
@@ -1865,7 +1865,7 @@ $("base").onclick = () => {
 
 // ---- 書き出し ----
 
-const EXPORT_FORMAT_KEY = "cycling-planner-export-format";
+const EXPORT_FORMAT_KEY = "route-prep-export-format";
 
 // 書き出す画面を開く。書き出し先 (GPX、FIT、マイルート) は前回選んだものを選んでおく
 $("export").onclick = async () => {
@@ -1957,7 +1957,7 @@ async function exportGpx(name) {
     return `<wpt lat="${lat}" lon="${lon}"><name>${label}</name><cmt>${label}</cmt><desc>${label}</desc><sym>${sym}</sym><type>Waypoint</type></wpt>\n`;
   }).join("");
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="cycling-planner" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="route-prep" xmlns="http://www.topografix.com/GPX/1/1">
 <metadata><name>${esc(name)}</name></metadata>
 ${wpts}${turns}<trk><name>${esc(name)}</name><trkseg>
 ${pts}
@@ -2146,7 +2146,7 @@ async function openMyRoute(name) {
 
 // AIへの依頼だけ、ログインが要る。ログインはCognitoの画面 (Googleログイン) で行い、受け取ったアクセストークンを依頼に付ける。
 // サーバーがログインを求めない設定 (手元での開発) では、ログインの案内を出さず、そのまま依頼できる
-const AUTH_KEY = "cycling-planner-auth";
+const AUTH_KEY = "route-prep-auth";
 const TOKEN_HEADER = "X-User-Token";
 let login = null; // サーバーから受け取るログイン先 {domain, clientId}。ログインが要らなければnull
 let auth = null;  // {access, refresh, exp}: アクセストークン、更新用のトークン、アクセストークンの期限 (ミリ秒)
@@ -2407,7 +2407,7 @@ $("msg").addEventListener("keydown", (e) => {
 // ---- 幅と高さの調整 ----
 
 // 境目をドラッグするか矢印キーで変えた寸法 {side: サイドパネルの幅, prof: 標高プロファイルの高さ, map: 狭い画面での地図の高さ} (px)。ダブルクリックで初期値に戻す
-const sizes = (() => { try { return JSON.parse(localStorage.getItem("cycling-planner-sizes")) ?? {}; } catch { return {}; } })();
+const sizes = (() => { try { return JSON.parse(localStorage.getItem("route-prep-sizes")) ?? {}; } catch { return {}; } })();
 
 // el: 境目, key: sizesのキー, target: 寸法を変える要素, x: 横方向ならtrue, sign: カーソルが右/下へ動いたとき広げるなら1
 function splitter(el, key, target, x, sign, min, max) {
@@ -2415,7 +2415,7 @@ function splitter(el, key, target, x, sign, min, max) {
   const apply = () => {
     if (sizes[key] > 0) document.body.style.setProperty(`--${key}`, `${sizes[key]}px`);
     else document.body.style.removeProperty(`--${key}`);
-    try { localStorage.setItem("cycling-planner-sizes", JSON.stringify(sizes)); } catch {} // 保存できなくても、開いている間は使える
+    try { localStorage.setItem("route-prep-sizes", JSON.stringify(sizes)); } catch {} // 保存できなくても、開いている間は使える
     el.setAttribute("aria-valuemin", min);
     el.setAttribute("aria-valuemax", Math.round(max()));
     el.setAttribute("aria-valuenow", Math.round(size()));

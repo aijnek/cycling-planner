@@ -120,7 +120,7 @@ async function loadRoute() {
   }
   if (!q.has("sample")) {
     try {
-      const r = JSON.parse(localStorage.getItem("cycling-planner-flyover"));
+      const r = JSON.parse(localStorage.getItem("route-prep-flyover"));
       if (r?.coords?.length > 1) return r;
     } catch {}
   }

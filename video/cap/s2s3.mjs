@@ -7,7 +7,7 @@ if (rec.evs.length !== T.length) throw new Error(`data/ai2.json のイベント�
 const chat = rec.evs.map(({ e }, i) => ({ t: T[i], e }));
 console.log(rec.evs.map(({ t, e }) => [t, e.type, e.text]).join(' / '));
 // 標高プロファイルと上り区間の一覧を読みやすくするため、ルート情報の境目を上へ広げておく (アプリで境目をドラッグしたのと同じ)
-const S = await stage('s2s3', { html: EXPOSE([36.142, 138.045, 11]), js: MAP3D, init: { fn: API, arg: { routeMs: 550, chat, ls: { 'cycling-planner-sizes': '{"prof":110}' } } } });
+const S = await stage('s2s3', { html: EXPOSE([36.142, 138.045, 11]), js: MAP3D, init: { fn: API, arg: { routeMs: 550, chat, ls: { 'route-prep-sizes': '{"prof":110}' } } } });
 const { page } = S;
 const px = (lat, lon) => page.evaluate((a, b) => { const r = document.getElementById('map').getBoundingClientRect(), p = __map.latLngToContainerPoint([a, b]); return [p.x + r.x, p.y + r.y]; }, lat, lon);
 const state = (fn) => page.evaluate(fn);

@@ -59,5 +59,5 @@ await S.move(ok.cx, ok.cy, 0.4); await S.wait(0.05); S.mark('save'); await S.cli
 console.log(await page.evaluate(() => window.__saved));
 console.log(await page.evaluate(() => document.getElementById('info').innerText.replace(/\n/g, ' ')));
 // Ride3Dの収録 (cap/fly.mjs) が使うルート
-fs.writeFileSync('data/flyroute.json', await page.evaluate(() => localStorage.getItem('cycling-planner-flyover')));
+fs.writeFileSync('data/flyroute.json', await page.evaluate(() => localStorage.getItem('route-prep-flyover')));
 await S.finish();

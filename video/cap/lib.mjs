@@ -55,7 +55,7 @@ fs.mkdirSync(tileDir, { recursive: true });
 async function mapTile(url) {
   const key = path.join(tileDir, createHash('sha1').update(url).digest('hex'));
   if (!fs.existsSync(key + '.png')) {
-    const r = await fetch(url, { headers: { 'User-Agent': 'cycling-planner-video/1.0', Referer: ORIGIN + '/' } });
+    const r = await fetch(url, { headers: { 'User-Agent': 'route-prep-video/1.0', Referer: ORIGIN + '/' } });
     if (!r.ok) throw new Error(r.status + ' ' + url);
     fs.writeFileSync(key + '.png', Buffer.from(await r.arrayBuffer()));
   }
