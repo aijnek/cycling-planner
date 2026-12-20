@@ -931,8 +931,9 @@ function drawWps() {
     li.querySelector("button").onclick = () => removePoint(e);
     return li;
   });
-  // まだ置いていないスタートとゴール、そろった後の経由地は、点線の印と地名で探す欄で見せる
-  if (start && goal) rows.splice(-1, 0, slotRow("via"));
+  // まだ置いていないスタートとゴールと、経由地を足す欄は、点線の印と地名で探す欄で見せる。経由地の欄はゴールの手前に置く。
+  // 経由地はスタートやゴールより先に置いてもよい。ルートはスタートとゴールがそろってから計算する
+  rows.splice(goal ? -1 : rows.length, 0, slotRow("via"));
   const tail = [];
   if (!goal) {
     tail.push(slotRow("goal"));
@@ -1072,7 +1073,7 @@ function selectFound(i) {
   foundMark.setIcon(icon(SLOTS[found.kind][0], found.kind)).setLatLng([res.lat, res.lon]).addTo(map);
 }
 
-// 選んでいる結果を、探した欄の地点にする。経由地の順番は地図で追加したときと同じくルートに沿って決まる
+// 選んでいる結果を、探した欄の地点にする。経由地の順番は地図で追加したときと同じくルートに沿って決まり、ルートがまだ無ければ最後に足す
 function decideFound() {
   const { kind, results, sel } = found;
   const res = results[sel];
@@ -1081,9 +1082,8 @@ function decideFound() {
 }
 
 function place(kind, p) {
-  if (kind !== "via") return setEnd(kind, p);
-  if (!start || !goal) return;
-  addVia(p);
+  if (kind === "via") addVia(p);
+  else setEnd(kind, p);
 }
 
 // 現在地をその欄の地点にする
