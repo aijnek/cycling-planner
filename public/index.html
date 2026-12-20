@@ -161,6 +161,10 @@
   #loops tbody tr { cursor: pointer; touch-action: manipulation; } /* ダブルタップで拡大させず、2回のタップを click で受け取る */
   #loops tbody tr:hover { background: var(--bg); }
   #loops tbody tr[aria-current=true] { background: var(--primary-soft); color: var(--text-strong); font-weight: 500; }
+  /* 選んでいる候補の行にだけ「決定」を出す。ほかの行は幅だけ取って列がずれないようにする */
+  #loops td:last-child { padding: 1px 0 1px 4px; }
+  #loops td:last-child button { padding: 1px 8px; font-size: 12px; font-weight: 400; }
+  #loops tbody tr:not([aria-current=true]) td:last-child button { visibility: hidden; }
   .loop-line { cursor: pointer; }
   /* ルートを開く画面。マイルートの一覧と、GPXファイルを選ぶボタン */
   #opendlg { width: min(520px, calc(100vw - 32px)); }
@@ -253,7 +257,7 @@
     <section id="loops" hidden>
       <h2>周回ルートの候補</h2>
       <table>
-        <thead><tr><th>候補</th><th>距離</th><th>獲得標高</th><th>未舗装</th></tr></thead>
+        <thead><tr><th>候補</th><th>距離</th><th>獲得標高</th><th>未舗装</th><th></th></tr></thead>
         <tbody id="looprows"></tbody>
       </table>
       <button id="loopagain" aria-haspopup="dialog">条件を変える</button>
@@ -1597,6 +1601,15 @@ function drawLoops() {
       for (const text of [i + 1, `${s.distance_km} km`, s.ascent_m != null ? `${fmt(s.ascent_m)} m` : "-", `${s.unpaved_km} km`]) {
         tr.insertCell().textContent = text;
       }
+      const ok = document.createElement("button");
+      ok.className = "primary";
+      ok.textContent = "決定";
+      ok.tabIndex = -1; // キーボードでは行のEnterで決める
+      ok.onclick = (e) => {
+        e.stopPropagation();
+        if (c.route === route) decideLoop();
+      };
+      tr.insertCell().append(ok);
       tr.title = "ダブルクリックでこの候補に決める";
       tr.onclick = (e) => {
         loopClickAt = e.timeStamp;
