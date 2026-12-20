@@ -29,7 +29,6 @@
     </a>
     <nav aria-label="ページ内の移動">
       <a href="#features">特徴</a>
-      <a href="#flow">使い方</a>
       <a href="#video">紹介動画</a>
       <a href="#faq">よくある質問</a>
     </nav>
@@ -49,7 +48,7 @@
     </div>
   </div>
   <!-- 背景の映像のルートを、アプリで取り込んで出した値。ルートや映像を変えたら合わせて直す。映像の出典（国土地理院）はフッターの一覧に載せている -->
-  <p class="hero-note"><span>松本&nbsp;→&nbsp;扉峠&nbsp;→&nbsp;上諏訪　52.9&nbsp;km　獲得標高&nbsp;1,481&nbsp;m　最高地点&nbsp;1,751&nbsp;m</span></p>
+  <p class="hero-note"><span>松本&nbsp;→&nbsp;扉峠&nbsp;→&nbsp;上諏訪　52.9&nbsp;km　獲得標高&nbsp;1,481&nbsp;m</span></p>
 </section>
 
 <section class="pains">
@@ -57,16 +56,16 @@
     <h2 class="sec-title">ルートづくりでよくある手間</h2>
     <ul class="pain-list">
       <li>
-        <p class="pain">受け取ったGPXの一部だけを変えたいのに、引き直すと全体の線が変わってしまう</p>
-        <p class="answer">変えた所だけを計算し直し、ほかの区間は元のGPXの道を通ります</p>
+        <p class="pain">車の多い道を避けようとしてルートを何度も調整する</p>
+        <p class="answer">スタートとゴールを置くだけで、交通量の少ない道を優先したルートが出ます</p>
       </li>
       <li>
         <p class="pain">獲得標高1,500mくらいといった目標に合わせて経由地を何度も置き直す</p>
         <p class="answer">数字の目安を伝えるとAIが経由地を選び直します</p>
       </li>
       <li>
-        <p class="pain">地図の線だけではその峠がどれほどの登りでどんな景色なのか分からない</p>
-        <p class="answer">航空写真と地形の上をルートに沿って3Dで進み、起伏と景色を確かめられます</p>
+        <p class="pain">地図の線だけではその峠がどれほどの登りなのか分からない</p>
+        <p class="answer">上りの区間ごとの勾配を一覧にし、航空写真と地形の上をルートに沿って3Dで進んで起伏を確かめられます</p>
       </li>
     </ul>
   </div>
@@ -79,44 +78,20 @@
     <article class="feature">
       <div class="feature-text">
         <p class="num">01</p>
-        <h3>走る前に景色と起伏を3Dで確かめる</h3>
-        <p>引いたルートを3D地形と航空写真の上でたどる映像を、計画の途中でもすぐに見られます。気になる区間は地図に戻って直してから見直せます。</p>
-        <p>映像の隅にはルート全体の地図が出て、いまの位置と見ている向きが分かります。標高プロファイルから見たい地点へ移れます。</p>
+        <h3>車の少ない道を最初から選ぶ</h3>
+        <p>スタートとゴールを置くだけで、交通量の少ない道を優先し、トンネルを避けたルートを引きます。歩道、登山道、階段は通りません。</p>
+        <p>ルートの線は一般道、幹線道路、未舗装、トンネルで色分けし、それぞれの距離を出すので、車の多い区間が残っていないかをすぐに確かめられます。国道やトンネルを通ってもよいときは、AIにそう伝えると引き直します。</p>
       </div>
       <figure class="feature-media">
-        <img src="img/fly-1.webp" alt="Ride3Dの画面。航空写真を貼った山あいの道をルートの線が進み、下に標高プロファイル、右上にルート全体の地図が出ている" loading="lazy" width="1600" height="900">
+        <img src="img/app-quiet.webp" alt="松本から上諏訪へのルートが一般道の色で引かれ、ルート情報に幹線道路やトンネルの距離が出ている画面" loading="lazy" width="1440" height="900">
       </figure>
     </article>
 
     <article class="feature rev">
       <div class="feature-text">
         <p class="num">02</p>
-        <h3>地理院の航空写真と日本語の地名で山道を見る</h3>
-        <p>3Dの映像には国土地理院の航空写真と標高データを使っています。ヘアピンカーブの続き方や峠の前後が森の中か開けた尾根かまで写真で分かります。</p>
-        <p>ルート沿いの地名、川、駅、道の駅に加え、近くの山、湖、峠、ダムの名前も表示します。山の陰に隠れた山や峠の名前も重ねて出すので、いまどの谷を走っているのかが分かります。</p>
-      </div>
-      <figure class="feature-media">
-        <img src="img/fly-3.webp" alt="Ride3Dの画面。横手山の斜面と九十九折りの道に、山の名前が重ねて表示されている" loading="lazy" width="1600" height="900">
-      </figure>
-    </article>
-
-    <article class="feature">
-      <div class="feature-text">
-        <p class="num">03</p>
-        <h3>上りの区間と勾配を走る前に確かめる</h3>
-        <p>標高プロファイルを勾配で色分けし、上りの区間ごとに距離、標高差、平均と最大の勾配を一覧にします。区間を選ぶと地図がその上りに寄ります。標高と勾配は国土地理院の標高データから求めています。</p>
-        <p>地図は立体表示に切り替えられます。峠や谷、尾根の位置を見ながら、上りが斜面のどこを通るのかを確かめられます。</p>
-      </div>
-      <figure class="feature-media">
-        <img src="img/app-climb.webp" alt="上り区間の一覧で1つを選び、航空写真の立体表示でその上りが山の斜面に強調されている画面" loading="lazy" width="1440" height="900">
-      </figure>
-    </article>
-
-    <article class="feature rev">
-      <div class="feature-text">
-        <p class="num">04</p>
         <h3>AIにルートの調整を頼む</h3>
-        <p>「獲得標高を1,500mくらいに」「近くの峠を経由して」「道の駅で休憩したい」のように頼むと、AIが経由地を選んでルートを組み直します。上りの区間や補給地点もAIが見ているので、坂のきつさや立ち寄り先も頼めます。</p>
+        <p>「獲得標高を1,500mくらいに」「近くの峠を経由して」「道の駅で休憩したい」のように頼むと、AIが経由地を選んでルートを組み直します。</p>
         <ul class="examples" aria-label="依頼の例">
           <li>峠を越えてビーナスラインを走りたい。獲得標高は1,500mくらいで</li>
           <li>きつすぎない峠を1つ入れて</li>
@@ -130,51 +105,38 @@
 
     <article class="feature">
       <div class="feature-text">
-        <p class="num">05</p>
-        <h3>スタートを決めて周回ルートの候補から選ぶ</h3>
-        <p>スタート地点と距離の目安を入れると、そこから出て戻ってくるルートの候補が出ます。獲得標高の目安や向かう方角も指定できます。</p>
-        <p>候補は距離、獲得標高、未舗装の距離を見比べて選べます。選んだ候補は自分で引いたルートと同じように、ドラッグやAIへの依頼で直せます。</p>
+        <p class="num">03</p>
+        <h3>上りの区間と起伏を走る前に確かめる</h3>
+        <p>標高プロファイルを勾配で色分けし、上りの区間ごとに距離、標高差、平均と最大の勾配を一覧にします。一覧で上りを選ぶと、地図がその上りの区間を大きく映して線を強調します。</p>
+        <p>引いたルートを3D地形と航空写真の上でたどる映像も、計画の途中ですぐに見られます。近くの山、湖、峠、ダムの名前も重ねて出すので、いまどの谷を走っているのかが分かります。</p>
       </div>
       <figure class="feature-media">
-        <img src="img/app-loops.webp" alt="周回ルートの候補が一覧に並び、地図にそれぞれの候補の線が出ている画面" loading="lazy" width="1440" height="900">
+        <img src="img/app-climb.webp" alt="上り区間の一覧で1つを選び、航空写真の立体表示でその上りが山の斜面に強調されている画面" loading="lazy" width="1440" height="900">
+        <img src="img/fly-3.webp" alt="Ride3Dの画面。横手山の斜面と九十九折りの道に、山の名前が重ねて表示されている" loading="lazy" width="1600" height="900">
       </figure>
     </article>
 
     <article class="feature rev">
       <div class="feature-text">
-        <p class="num">06</p>
-        <h3>受け取ったGPXの一部だけを変える</h3>
-        <p>取り込んだGPXのルートは計算し直さず、そのまま地図に表示します。マーカーや線をドラッグしたりAIに頼んだりして変えると、変えた所だけを計算し直し、ほかの区間は元のGPXの道を通ります。</p>
-        <p>自分で引いたルートも、取り込んだGPXと同じように固定できます。以後の変更は動かした場所の周りに収まり、ほかの区間は動きません。</p>
+        <p class="num">04</p>
+        <h3>読み込んだルートの一部だけを変える</h3>
+        <p>読み込んだルートは、マーカーや線をドラッグしたりAIに頼んだりして一部を変えても、計算し直すのは変えた所だけです。ほかの区間は元のルートの道のまま変わりません。</p>
       </div>
       <figure class="feature-media">
-        <img src="img/gpx-edit.webp" alt="取り込んだGPXのルートのうち、途中の一部だけが別の道に引き直された地図" loading="lazy" width="1440" height="900">
+        <img src="img/gpx-edit.webp" alt="取り込んだルートのうち、途中の一部だけが別の道に引き直された地図" loading="lazy" width="1440" height="900">
       </figure>
     </article>
-  </div>
-</section>
 
-<section id="flow" class="flow">
-  <div class="wrap">
-    <h2 class="sec-title">使い方の流れ</h2>
-    <ol class="steps">
-      <li>
-        <h3>地点を置く</h3>
-        <p>地図をクリックするか場所を検索して、スタートとゴールを置きます。交通量の少ない道を優先し、トンネルを避けたルートが出ます。周回ルートはスタートだけで作れます。</p>
-      </li>
-      <li>
-        <h3>直す</h3>
-        <p>マーカーや線をドラッグするか、通らない場所を指定するか、AIに言葉で頼んで直します。</p>
-      </li>
-      <li>
-        <h3>上りと景色を確かめる</h3>
-        <p>上りの区間と勾配を見てから、3Dの映像で景色と起伏を確かめます。気になる所があれば地図に戻って直します。</p>
-      </li>
-      <li>
-        <h3>書き出して走る</h3>
-        <p>GPXかFITで書き出し、サイクルコンピューターやスマートフォンのアプリで走ります。</p>
-      </li>
-    </ol>
+    <article class="feature">
+      <div class="feature-text">
+        <p class="num">05</p>
+        <h3>出発地に戻ってくる周回ルートを作る</h3>
+        <p>スタート地点を置いて走りたい距離を入れると、そこを出発して同じ場所に戻ってくるルートの候補をいくつか出します。獲得標高の目安や向かう方角も指定できます。</p>
+      </div>
+      <figure class="feature-media">
+        <img src="img/app-loops.webp" alt="周回ルートの候補が一覧に並び、地図にそれぞれの候補の線が出ている画面" loading="lazy" width="1440" height="900">
+      </figure>
+    </article>
   </div>
 </section>
 
@@ -184,16 +146,8 @@
     <div class="more-layout">
       <ul class="more-list">
         <li>
-          <h3>車の少ない道を最初から選ぶ</h3>
-          <p>日本の山道や峠を走る前提の設定で、交通量の少ない道を優先し、トンネルを避けます。歩道、登山道、階段は通りません。国道やトンネルを通ってもよいときは、AIにそう伝えると引き直します。</p>
-        </li>
-        <li>
           <h3>ルート沿いの補給地点を出す</h3>
           <p>ルートの近くにあるコンビニ、道の駅、水場、トイレ、駅を地図と標高プロファイルに出します。地図の印からその場所を経由地にできます。</p>
-        </li>
-        <li>
-          <h3>トンネルや未舗装の区間を確かめる</h3>
-          <p>ルートの線を一般道、幹線道路、未舗装、トンネルで色分けし、それぞれの距離を出します。選ぶと地図と標高プロファイルでその区間が分かります。</p>
         </li>
         <li>
           <h3>通らない場所を指定する</h3>
@@ -202,10 +156,6 @@
         <li>
           <h3>マイルートに残す</h3>
           <p>作ったルートに名前を付けてブラウザの中に残し、あとで一覧から開けます。作業中のルートも、ページを開き直すと続きから始められます。</p>
-        </li>
-        <li>
-          <h3>曲がり角の案内を付けて書き出す</h3>
-          <p>GPXやFITで書き出すと、曲がり角ごとの案内と名前を付けた経由地が入ります。</p>
         </li>
         <li>
           <h3>逆順</h3>
@@ -236,15 +186,15 @@
     <h2 class="sec-title">よくある質問</h2>
     <details>
       <summary>どの地域で使えますか</summary>
-      <p>現在は日本国内のルートに対応しています。経路計算の地図データ、航空写真、標高、地名に日本向けのデータを使っています。</p>
+      <p>現在は日本国内のルートに対応しています。</p>
     </details>
     <details>
-      <summary>どの機器で走れますか</summary>
-      <p>GPXかFITのファイルを読み込めるサイクルコンピューターやスマートフォンのアプリで使えます。</p>
+      <summary>作ったルートは書き出せますか</summary>
+      <p>GPXかFITのファイルで書き出せます。サイクルコンピューターやスマートフォンのアプリに読み込んで走れます。</p>
     </details>
     <details>
       <summary>作ったルートはどこに残りますか</summary>
-      <p>マイルートに追加したルートと作業中のルートは、お使いのブラウザの中に残ります。サーバーには置かないので、ほかの端末で使うときはGPXで書き出して取り込みます。</p>
+      <p>マイルートに追加したルートと作業中のルートは、お使いのブラウザの中にだけ残ります。サーバーには残さないので、ほかのパソコンやスマートフォンからは見えません。別の端末で続きを作るときは、GPXで書き出したファイルをその端末で読み込みます。</p>
     </details>
     <details>
       <summary>登山道や歩道を通ることはありますか</summary>
@@ -252,7 +202,7 @@
     </details>
     <details>
       <summary>AIにはどんな頼み方ができますか</summary>
-      <p>距離や獲得標高の目安、経由したい峠や道路、坂のきつさ、立ち寄りたい補給地点、外したい経由地、避けたい道やトンネルなどを、ふだんの言葉で伝えられます。AIは経由地や避ける場所を置き直してルートを引き、変えた内容と走る前の注意点を返します。</p>
+      <p>距離や獲得標高の目安、経由したい峠や道路、坂のきつさ、立ち寄りたい補給地点、外したい経由地、避けたい道やトンネルなどを、ふだんの言葉で伝えられます。</p>
     </details>
     <details>
       <summary>ログインは必要ですか</summary>
@@ -291,7 +241,32 @@
   </div>
 </footer>
 
+<dialog class="zoom" aria-label="拡大した画像">
+  <button type="button" class="zoom-close" aria-label="閉じる">×</button>
+  <img alt="">
+</dialog>
+
 <script>
+  // 主な特徴とそのほかの機能の画像は、押すと画面いっぱいに拡大する。縦長の画面では高さに合わせ、横に動かして見る
+  const zoom = document.querySelector(".zoom");
+  const zoomImg = zoom.querySelector("img");
+  document.querySelectorAll(".feature-media img, .more-media img").forEach((img) => {
+    img.tabIndex = 0;
+    img.setAttribute("role", "button");
+    const open = () => {
+      zoomImg.src = img.currentSrc || img.src;
+      zoomImg.alt = img.alt;
+      zoom.showModal();
+      // 画像の大きさが決まってから中央に寄せる
+      const center = () => { zoom.scrollLeft = (zoom.scrollWidth - zoom.clientWidth) / 2; };
+      center();
+      zoomImg.decode().then(center, center);
+    };
+    img.addEventListener("click", open);
+    img.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+  });
+  zoom.addEventListener("click", () => zoom.close());
+
   // 動きを減らす設定の人には背景の映像を止め、静止画だけを見せる
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const v = document.querySelector(".hero-bg");

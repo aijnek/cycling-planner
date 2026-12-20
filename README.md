@@ -150,7 +150,7 @@ HOST=0.0.0.0 npm start
 | `profile.brf` | BRouterの経路プロファイル。編集後は `docker compose restart` |
 | `compose.yaml`, `brouter/` | BRouterのコンテナと地図データの取得 |
 | `features/` | 峠・林道・補給・休憩地点の一覧（`features.json`）の生成 |
-| `site/` | 紹介用のlanding page（静的なHTMLとCSS）。本番では https://routeprep.app/about/ で配り、手元のサーバーでも http://localhost:5173/about/ で開ける。`/kan.css` と利用規約、プライバシーポリシーはアプリの public/ のものを読む。動画（`site/media/` の `intro.mp4` と `fly-loop.mp4`）はリポジトリに入れず、デプロイのときに手元の `site/media/` からS3へ送る。手元にないときは、リポジトリから外す前のコミットから取り出せる（`git show 8e5ad24:site/media/intro.mp4 > site/media/intro.mp4`、`fly-loop.mp4` も同じ） |
+| `site/` | 紹介用のlanding page（静的なHTMLとCSS）。本番では https://routeprep.app/about/ で配り、手元のサーバーでも http://localhost:5173/about/ で開ける。`/kan.css` と利用規約、プライバシーポリシーはアプリの public/ のものを読む。動画（`site/media/` の `intro.mp4` と `fly-loop.mp4`）はリポジトリに入れず、デプロイのときに手元の `site/media/` からS3へ送る。手元にないときは `video/README.md` の手順で作る（リポジトリから外す前のコミットに残っているのは古い映像なので使わない） |
 
 地図データと一覧は、同じスクリプトを再実行すると更新分だけ取り直します。
 
