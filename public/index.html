@@ -24,15 +24,20 @@
   aside section { padding: 12px 16px; border-bottom: 1px solid var(--line); } /* Leafletの地図と航空写真の切り替えもsection要素なので、サイドパネルの中だけに当てる */
   h1 { font: 600 16px/1.3 var(--font-display); color: var(--text-strong); margin: 0; }
   h2 { font-size: 12px; font-weight: 500; color: var(--muted); margin: 0 0 6px; }
-  #search { display: flex; gap: 6px; margin-bottom: 6px; }
-  #q { flex: 1; min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 5px 8px; background: var(--surface); font: inherit; }
-  #results { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 2px; }
-  #results li { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  #results .name { flex: 1; min-width: 0; text-align: left; border: 0; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
-  #results li.note { color: var(--muted); font-size: 12.5px; padding: 3px 6px; }
   ol#wps, ul#nogos { list-style: none; margin: 0; padding: 0; }
   ol#wps li, ul#nogos li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
-  ol#wps .slot + button { padding: 2px 8px; font-size: 12.5px; } /* ゴールの空欄に出す「周回ルートを作る」 */
+  /* まだ置いていない地点の欄。地名で探す入力欄と、検索・現在地のボタン */
+  ol#wps li[data-slot] { gap: 6px; }
+  ol#wps input.find { flex: 1; min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 5px 8px; background: var(--surface); font: inherit; }
+  ol#wps li[data-slot] button { flex: none; }
+  /* 欄の下に並べる検索結果。選んでいる行に色を付け、その行にだけ「決定」を出す */
+  ol#wps li.found { padding: 1px 0 1px 32px; gap: 4px; }
+  ol#wps li.found .name { text-align: left; border: 0; background: none; padding: 3px 6px; font-size: 12.5px; touch-action: manipulation; } /* ダブルタップで拡大させない */
+  ol#wps li.found[aria-current=true] .name { background: var(--primary-soft); color: var(--text-strong); font-weight: 500; }
+  ol#wps li.found .primary { padding: 1px 8px; font-size: 12px; }
+  ol#wps li.found:not([aria-current=true]) .primary { visibility: hidden; }
+  ol#wps li.note { padding-left: 38px; color: var(--muted); font-size: 12.5px; }
+  ol#wps button.loop { flex: none; padding: 2px 8px; font-size: 12.5px; } /* スタートだけを置いたときに、スタートの行に出す「周回ルートを作る」 */
   ol#wps .name, ul#nogos .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ol#wps input.name { min-width: 0; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 1px 5px; margin: 0 -4px; background: none; font: inherit; color: inherit; }
   ol#wps input.name:hover, ol#wps input.name:focus { border-color: var(--line); }
@@ -206,7 +211,7 @@
   .leaflet-marker-draggable .pt { transition: transform .1s; }
   .leaflet-marker-draggable:hover .pt { transform: scale(1.2); }
   .pt.slot { background: none; box-shadow: none; border-style: dashed; } /* まだ置いていないスタートとゴール */
-  .pt.slot.start { border-color: #1a7f37; color: #1a7f37; } .pt.slot.goal { border-color: #cf222e; color: #cf222e; }
+  .pt.slot.start { border-color: #1a7f37; color: #1a7f37; } .pt.slot.goal { border-color: #cf222e; color: #cf222e; } .pt.slot.via { border-color: var(--route); color: var(--route); }
   .pick .leaflet-popup-content { margin: 8px 10px; }
   #fit svg { vertical-align: middle; }
   #view3d { width: auto; padding: 0 10px; font-size: 13px; font-weight: 500; white-space: nowrap; }
@@ -267,12 +272,6 @@
     </section>
     <section>
       <h2>地点</h2>
-      <form id="search" role="search">
-        <input id="q" type="search" placeholder="地名・住所・建物名で検索" aria-label="場所を検索">
-        <button>検索</button>
-        <button type="button" id="here" title="現在地を地点にする">現在地</button>
-      </form>
-      <ul id="results" aria-live="polite"></ul>
       <ol id="wps"></ol>
       <ul id="nogos"></ul>
     </section>
@@ -914,21 +913,7 @@ function drawWps() {
   const key = currentWpsKey();
   if (key === wpsKey || $("wps").contains(document.activeElement?.closest("input"))) return;
   wpsKey = key;
-  // まだ置いていないスタートとゴールは、点線の空欄で見せる
-  const slot = (cls, label, name) => {
-    const li = document.createElement("li");
-    li.innerHTML = `<span class="pt slot ${cls}" role="img" aria-label="${name}は未設定">${label}</span>`;
-    // スタートだけを置いた状態では、ゴールを置く代わりに周回ルートを作れる
-    if (cls === "goal" && start) {
-      const b = document.createElement("button");
-      b.textContent = "周回ルートを作る";
-      b.setAttribute("aria-haspopup", "dialog");
-      b.onclick = openLoopDialog;
-      li.append(b);
-    }
-    return li;
-  };
-  $("wps").replaceChildren(...(start ? [] : [slot("start", "S", "スタート")]), ...entries().map((e) => {
+  const rows = entries().map((e) => {
     const li = document.createElement("li");
     li.innerHTML = `<span class="pt ${e.cls}">${e.label}</span><input type="text" class="name" maxlength="80" autocomplete="off" title="クリックして名前を変更"><button class="x" aria-label="削除">×</button>`;
     const input = li.querySelector("input");
@@ -946,8 +931,174 @@ function drawWps() {
       drawWps(); // 入力中に見送った作り直しをここで行う
     };
     li.querySelector("button").onclick = () => removePoint(e);
+    // スタートだけを置いた状態では、ゴールを置く代わりに周回ルートを作れる。経由地を置いたら出さない
+    if (e.cls === "start" && !goal && !vias.length) {
+      const b = document.createElement("button");
+      b.className = "loop";
+      b.textContent = "周回ルートを作る";
+      b.setAttribute("aria-haspopup", "dialog");
+      b.onclick = openLoopDialog;
+      input.after(b);
+    }
     return li;
-  }), ...(goal ? [] : [slot("goal", "G", "ゴール")]));
+  });
+  // まだ置いていないスタートとゴールと、経由地を足す欄は、点線の印と地名で探す欄で見せる。経由地の欄はゴールの手前に置く。
+  // 経由地はスタートやゴールより先に置いてもよい。ルートはスタートとゴールがそろってから計算する
+  rows.splice(goal ? -1 : rows.length, 0, slotRow("via"));
+  $("wps").replaceChildren(...(start ? [] : [slotRow("start")]), ...rows, ...(goal ? [] : [slotRow("goal")]));
+  drawFound();
+}
+
+// ---- 地点の欄で場所を探す ----
+
+const SLOTS = { start: ["S", "スタート", "スタートを検索"], goal: ["G", "ゴール", "ゴールを検索"], via: ["+", "経由地", "経由地を追加"] };
+let found = null; // 探している欄と結果 {kind, query, results, sel, note}
+let foundSeq = 0, foundClick = null; // 検索の通し番号と、結果の行を直前に押した時刻と位置
+const foundMark = L.marker([0, 0], { interactive: false, opacity: 0.75 }); // 選んでいる結果の場所
+
+// まだ置いていない地点の欄。地名を入れてEnterか「検索」で探し、「現在地」で現在地をその地点にする
+function slotRow(kind) {
+  const [label, name, placeholder] = SLOTS[kind];
+  const li = document.createElement("li");
+  li.dataset.slot = kind;
+  li.innerHTML = `<span class="pt slot ${kind}" role="img" aria-label="${name}は未設定">${label}</span><input type="search" class="find" autocomplete="off"><button type="button">検索</button><button type="button" title="現在地を${name}にする">現在地</button>`;
+  const input = li.querySelector("input");
+  const [search, here] = li.querySelectorAll("button");
+  input.placeholder = placeholder;
+  input.setAttribute("aria-label", `${name}を地名・住所・建物名で探す`);
+  input.value = found?.kind === kind ? found.query : "";
+  input.oninput = () => { if (!input.value) clearFound(); };
+  input.onblur = () => drawWps(); // 入力中に見送った作り直しをここで行う
+  input.onkeydown = (ev) => {
+    if (ev.isComposing) return;
+    if (ev.key === "Escape") { input.value = ""; clearFound(); }
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    findPlaces(kind, input.value.trim());
+  };
+  search.onclick = () => findPlaces(kind, input.value.trim());
+  here.onclick = () => useHere(kind);
+  return li;
+}
+
+// 地名や住所から場所の候補を返す [{name, lat, lon}]
+async function geocode(query) {
+  const r = await fetch("/api/geocode", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query }),
+  });
+  return (await answer(r)).results;
+}
+
+async function findPlaces(kind, query) {
+  if (!query) return;
+  const seq = ++foundSeq;
+  foundClick = null;
+  foundMark.remove();
+  found = { kind, query, results: [], sel: -1, note: "検索中…" };
+  drawFound();
+  try {
+    const results = await geocode(query);
+    if (seq !== foundSeq) return;
+    found = { ...found, results, note: results.length ? "" : "見つかりませんでした。" };
+    drawFound();
+    if (results.length) selectFound(0);
+  } catch (err) {
+    if (seq !== foundSeq) return;
+    found.note = err.message;
+    drawFound();
+  }
+}
+
+function clearFound() {
+  foundSeq++;
+  found = null;
+  foundMark.remove();
+  drawFound();
+}
+
+// 結果を探した欄のすぐ下に並べる。行を押すと地図に場所を示し、ダブルクリックか「決定」でその地点にする
+function drawFound() {
+  for (const el of $("wps").querySelectorAll("li.found, li.note")) el.remove();
+  if (!found) return;
+  const row = $("wps").querySelector(`li[data-slot=${found.kind}]`);
+  if (!row) return clearFound(); // 地図のクリックなどで、その地点が置かれた場合
+  if (found.note) {
+    const li = document.createElement("li");
+    li.className = "note";
+    li.textContent = found.note;
+    return row.after(li);
+  }
+  row.after(...found.results.map((res, i) => {
+    const li = document.createElement("li");
+    li.className = "found";
+    li.setAttribute("aria-current", String(i === found.sel));
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "name";
+    b.textContent = b.title = res.name;
+    b.onclick = (e) => {
+      const prev = foundClick;
+      foundClick = { i, t: e.timeStamp, x: e.clientX, y: e.clientY };
+      // キーボードでは、選んである行でもう一度押すと決める
+      if (!e.detail) return found.sel === i ? decideFound() : selectFound(i);
+      // iPhoneでは click の detail が2にならないので、指ではほぼ同じ位置への2回目のタップをダブルクリックとみなす
+      const again = prev?.i === i && e.timeStamp - prev.t < 1000 &&
+        (e.detail >= 2 || (lastPointer !== "mouse" && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 15));
+      if (again && found.sel === i) return decideFound();
+      selectFound(i);
+    };
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "primary";
+    ok.textContent = "決定";
+    ok.tabIndex = -1; // キーボードでは行のEnterで決める
+    ok.onclick = () => found.sel === i && decideFound();
+    li.append(b, ok);
+    return li;
+  }));
+}
+
+function selectFound(i) {
+  found.sel = i;
+  $("wps").querySelectorAll("li.found").forEach((li, k) => li.setAttribute("aria-current", String(k === i)));
+  const res = found.results[i];
+  if (in3d) return three.moveTo([res.lat, res.lon], 14);
+  map.setView([res.lat, res.lon], Math.max(map.getZoom(), 14));
+  foundMark.setIcon(icon(SLOTS[found.kind][0], found.kind)).setLatLng([res.lat, res.lon]).addTo(map);
+}
+
+// 選んでいる結果を、探した欄の地点にする。経由地の順番は地図で追加したときと同じくルートに沿って決まり、ルートがまだ無ければ最後に足す
+function decideFound() {
+  const { kind, results, sel } = found;
+  const res = results[sel];
+  clearFound();
+  place(kind, { lat: res.lat, lon: res.lon, name: res.name.split(",")[0] });
+}
+
+function place(kind, p) {
+  if (kind === "via") addVia(p);
+  else setEnd(kind, p);
+}
+
+// 現在地をその欄の地点にする
+async function useHere(kind) {
+  setStatus("現在地を取得中…");
+  let p;
+  try {
+    p = await locate();
+  } catch (err) {
+    return setStatus(err.message, true);
+  }
+  setStatus("");
+  if (routePending || busy || choosing()) return; // 取得を待つ間に計算や候補選びが始まった場合
+  clearFound();
+  if (kind === "via") {
+    if (in3d) three.moveTo([p.lat, p.lon], 14);
+    else map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14));
+  }
+  place(kind, p);
 }
 
 // 入力中に地点が増えたり並びが変わったりしても、名前を付けようとした地点を位置で見つける
@@ -1389,7 +1540,7 @@ function setEnd(cls, p) {
   reroute("", fitRoute);
 }
 
-// 地点の使い道の一覧 [マーカーの種類, マーカーの文字, 説明, 実行]。地図のメニューと検索結果のボタンの両方に使う
+// 地点の使い道の一覧 [マーカーの種類, マーカーの文字, 説明, 実行]。地図のクリックと補給地点の印から開くメニューに使う
 function pointActions(latlng, name) {
   const p = { lat: latlng.lat, lon: latlng.lng, ...(name && { name }) };
   const nextPin = () => [..."ABCDEFGHIJ"].find((c) => !pins.some((q) => q.label === c));
@@ -1420,8 +1571,8 @@ function pointActions(latlng, name) {
       $("msg").focus();
     }]);
   }
-  // 使い道を選んだら検索は終わりなので、候補の一覧と地図のメニューを消す
-  return actions.map(([cls, label, title, fn]) => [cls, label, title, () => { $("results").replaceChildren(); map.closePopup(); three?.closePopup(); fn(); }]);
+  // 使い道を選んだら検索は終わりなので、地点の欄の検索結果と地図のメニューを消す
+  return actions.map(([cls, label, title, fn]) => [cls, label, title, () => { clearFound(); map.closePopup(); three?.closePopup(); fn(); }]);
 }
 
 // 使い道を、地図のマーカーと同じ形のボタンで並べる
@@ -1441,7 +1592,7 @@ function palette(actions) {
   return el;
 }
 
-// 地図のクリックと検索結果の両方から開く、地点の使い道を選ぶメニュー。立体表示の間は検索結果からだけ開く
+// 地図のクリックと補給地点の印から開く、地点の使い道を選ぶメニュー
 function openMenu(latlng, name) {
   const content = palette(pointActions(latlng, name));
   if (in3d) three.openPopup([latlng.lat, latlng.lng], content);
@@ -1507,52 +1658,6 @@ $("clear").onclick = () => {
   reroute();
 };
 
-// ---- 場所の検索 ----
-
-$("q").oninput = (e) => { if (!e.target.value) $("results").replaceChildren(); };
-
-$("search").onsubmit = async (e) => {
-  e.preventDefault();
-  const query = $("q").value.trim();
-  if (!query) return;
-  const note = (text) => {
-    const li = document.createElement("li");
-    li.className = "note";
-    li.textContent = text;
-    $("results").replaceChildren(li);
-  };
-  note("検索中…");
-  try {
-    const r = await fetch("/api/geocode", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query }),
-    });
-    const j = await answer(r);
-    if (!j.results.length) return note("見つかりませんでした。");
-    const show = (res, open = true) => {
-      const at = L.latLng(res.lat, res.lon);
-      if (in3d) three.moveTo([res.lat, res.lon], 14);
-      else map.setView(at, Math.max(map.getZoom(), 14));
-      if (open) openMenu(at, res.name.split(",")[0]);
-    };
-    $("results").replaceChildren(...j.results.map((res) => {
-      const li = document.createElement("li");
-      const b = document.createElement("button");
-      b.className = "name";
-      b.textContent = b.title = res.name;
-      b.onclick = () => show(res);
-      // 地図まで行かずに、候補の行で使い道を選べるようにする。置いた場所は地図に映す
-      const use = ([cls, label, title, fn]) => [cls, label, `${res.name.split(",")[0]}: ${title}`, () => { show(res, false); fn(); }];
-      li.append(b, palette(pointActions(L.latLng(res.lat, res.lon), res.name.split(",")[0]).map(use)));
-      return li;
-    }));
-    show(j.results[0]);
-  } catch (err) {
-    note(err.message);
-  }
-};
-
 // ---- 現在地 ----
 
 // 現在地を {lat, lon} で返す。位置情報を使えないときや許可されなかったときは、画面に出す文面を持ったErrorにする
@@ -1568,31 +1673,6 @@ function locate() {
     );
   });
 }
-
-// スタートやゴールがまだ無ければ、地図のクリックと同じく現在地をそこに置く。そろっていれば、検索結果と同じ形で使い道を選ばせる
-$("here").onclick = async () => {
-  setStatus("現在地を取得中…");
-  let p;
-  try {
-    p = await locate();
-  } catch (err) {
-    return setStatus(err.message, true);
-  }
-  setStatus("");
-  if (routePending || busy || choosing()) return; // 取得を待つ間に計算や候補選びが始まった場合
-  if (!start || !goal) return setEnd(start ? "goal" : "start", p);
-  const at = L.latLng(p.lat, p.lon);
-  if (in3d) three.moveTo([p.lat, p.lon], 14);
-  else map.setView(at, Math.max(map.getZoom(), 14));
-  const li = document.createElement("li");
-  const b = document.createElement("button");
-  b.className = "name";
-  b.textContent = "現在地";
-  b.onclick = () => openMenu(at);
-  li.append(b, palette(pointActions(at).map(([cls, label, title, fn]) => [cls, label, `現在地: ${title}`, fn])));
-  $("results").replaceChildren(li);
-  openMenu(at);
-};
 
 // 初めて開いたときは、地図の中心を現在地にする。作業中のルートを戻したときと、取得を待つ間に地図を動かしたり
 // 地点を置いたりしたときは動かさない。許可されなかったときや取得できなかったときは、最初の表示のままにする
@@ -1716,7 +1796,7 @@ document.addEventListener("click", (e) => {
 }, true);
 $("loopagain").onclick = () => openLoopDialog();
 
-// 条件を入れる画面を開く。前回の条件を入れておく。スタートを置いたあと、地点の一覧のゴールの空欄と、地図のスタートの印、候補の一覧から開く
+// 条件を入れる画面を開く。前回の条件を入れておく。スタートを置いたあと、地点の一覧のスタートの行と、地図のスタートの印、候補の一覧から開く
 function openLoopDialog() {
   if (!start || busy) return;
   let last = {};
