@@ -1700,11 +1700,13 @@ map.on("click", (e) => {
   else setEnd(start ? "goal" : "start", { lat: e.latlng.lat, lon: e.latlng.lng });
 });
 
-// スタートとゴールを入れ替え、経由地の順番を逆にする。計算する区間は逆向きで計算し直す。一方通行や下りの重みで、
-// 逆向きには同じ道を選べないことがあるため。取り込んだ線をそのまま使う区間は同じ線を逆向きにたどり、
-// そのうち一方通行を逆走する所だけをサーバーが計算し直す
+// スタートとゴールを入れ替え、経由地の順番を逆にする。同じ道を逆向きにたどるように、全体が元のルートの線に
+// なっていなければ先にベースとして設定する。線は逆向きにたどり、そのうち一方通行を逆走する所だけを
+// サーバーが計算し直す。元に戻すと1回で逆順の前に戻る
 $("reverse").onclick = () => {
   checkpoint();
+  // ルートの計算に失敗していて線がないときは、ベースにせずに地点の順番だけを逆にして計算する
+  const based = route && !onTrack() && (setBase(), true);
   const pts = [start, ...vias, goal].reverse();
   const last = track ? track.length - 1 : 0;
   // outは計算し直す区間の始まりの地点に付くので、逆順では同じ区間の反対側の地点に付け替える
@@ -1716,7 +1718,8 @@ $("reverse").onclick = () => {
     const { reversedirection, ...rest } = t;
     return [m, reversedirection === "yes" ? rest : { ...rest, reversedirection: "yes" }];
   }) ?? null;
-  reroute();
+  reroute(based ? "ベースとして設定して逆順にしました" : "");
+  if (based) namePlaces([start, goal]);
 };
 
 $("clear").onclick = () => {
@@ -2029,8 +2032,9 @@ async function namePlaces(points) {
 }
 
 
-// 点の列ptsを新しい軌跡にして、変更がまだない状態にする。savedは途中の地点 {lat, lon, name?}
-function loadTrack({ pts, sparse = false, endNames, vias: saved, ways }, note) {
+// 点の列ptsを新しい軌跡にして、変更がまだない状態にする。savedは途中の地点 {lat, lon, name?}。
+// ルートの計算は呼ぶ側がする
+function loadTrack({ pts, sparse = false, endNames, vias: saved, ways }) {
   // 長い直線の途中でも変更の端を置けるように、50mを超える間隔は点で埋める
   if (!sparse) {
     pts = pts.flatMap((c, i) => {
@@ -2066,8 +2070,6 @@ function loadTrack({ pts, sparse = false, endNames, vias: saved, ways }, note) {
   }
   // 端に名前があればそれを使い、なければ地名を調べる
   setPoints([point(0, endNames[0]), ...mids, point(last, endNames[1])]);
-  reroute(note);
-  namePlaces([start, goal]);
 }
 
 $("gpxfile").onchange = async (e) => {
@@ -2083,6 +2085,8 @@ $("gpxfile").onchange = async (e) => {
     routeName = gpx.name;
     fitTo(gpx.pts);
     loadTrack(gpx);
+    reroute();
+    namePlaces([start, goal]);
   } catch (err) {
     setStatus(err.message, true);
   }
@@ -2101,17 +2105,26 @@ function pointsOnRoute() {
   }).filter((p) => p.name !== JOINT_NAME);
 }
 
-// いまのルートを、GPXとして取り込んだのと同じ状態にする
-$("base").onclick = () => {
+// 全体が元のルートの線をそのまま使っているか。通らない場所で計算し直した区間 (out) がなく、全部の地点が線の上にある
+const onTrack = () => Boolean(track) && entries().every(({ p }) => p.at != null && !p.out);
+
+// いまのルートを、GPXとして取り込んだのと同じ状態にする。ルートの計算は呼ぶ側がする
+function setBase() {
   const pts = pointsOnRoute();
-  checkpoint();
   nogos = []; // 線を元の道から外す役目を終えているので消す。書き出すGPXにも入らない
   loadTrack({
     pts: route.coords,
     ways: route.ways, // 道路の情報を引き継ぎ、サーバーが軌跡を道路に照合し直さないようにする
     endNames: [pts[0].name, pts.at(-1).name],
     vias: pts.slice(1, -1),
-  }, "ベースとして設定しました");
+  });
+}
+
+$("base").onclick = () => {
+  checkpoint();
+  setBase();
+  reroute("ベースとして設定しました");
+  namePlaces([start, goal]);
 };
 
 // ---- 書き出し ----
