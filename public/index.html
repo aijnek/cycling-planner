@@ -127,7 +127,13 @@
   #loginbox .terms { margin: 8px 0 0; font-size: 12.5px; }
   #loginbox .terms a { color: var(--text-link); margin-right: 12px; }
   #usage { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
-  #usage button { border: 0; padding: 0; background: none; color: var(--text-link); text-decoration: underline; }
+  #usage button, #feedback { border: 0; padding: 0; background: none; color: var(--text-link); text-decoration: underline; }
+  #feedbackrow { margin: 6px 0 0; font-size: 12.5px; text-align: right; }
+  dialog .field textarea { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); padding: 5px 8px; font: inherit; font-size: 14px; color: var(--ink); resize: vertical; }
+  #fbnote { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+  #fbmsg { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
+  #fbmsg:empty { display: none; }
+  #fbmsg.err { color: var(--danger); }
   .b.error .retry { display: block; margin-top: 6px; padding: 2px 10px; font-size: 12.5px; color: var(--ink); }
   .b.sources { align-self: flex-start; font-size: 12.5px; padding: 0 2px; display: grid; gap: 2px; }
   .b.sources a { color: var(--text-link); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -308,6 +314,7 @@
       <button id="send">送信</button>
     </div>
     <p id="usage" hidden><span></span><button id="logout">ログアウト</button></p>
+    <p id="feedbackrow"><button id="feedback" aria-haspopup="dialog">フィードバックを送る</button></p>
   </div>
   <div id="wsplit" class="split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="サイドパネルの幅"></div>
 </aside>
@@ -385,6 +392,24 @@
     <button type="button" id="opengpx">GPX・FITファイルから</button>
     <button type="button" id="openclose" autofocus>閉じる</button>
   </div>
+</dialog>
+
+<dialog id="feedbackdlg" aria-labelledby="fbtitle">
+  <form id="fbform" method="dialog">
+    <h2 id="fbtitle">フィードバックを送る</h2>
+    <label class="field">内容
+      <textarea id="fbtext" rows="6" maxlength="2000" required placeholder="不具合、使いにくいところ、ほしい機能など"></textarea>
+    </label>
+    <label class="field">返信がほしいときのメールアドレス (任意)
+      <input id="fbemail" type="email" maxlength="200" autocomplete="email">
+    </label>
+    <p id="fbnote">不具合を調べるため、アプリのバージョン、画面の大きさ、ブラウザの種類も送ります。</p>
+    <p id="fbmsg" role="status"></p>
+    <div class="row buttons">
+      <button type="button" id="fbcancel">キャンセル</button>
+      <button class="primary" id="fbsend">送る</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="loopdlg" aria-labelledby="looptitle">
@@ -481,9 +506,51 @@ map.attributionControl.addAttribution('<a href="/credits.html" target="_blank">�
 fetch("/version.json").then((r) => r.ok ? r.json() : null).then((v) => {
   if (!/^[0-9a-f]{7,40}$/.test(v?.commit) || !/^\d{4}-\d{2}-\d{2}$/.test(v?.date)) return;
   const name = /^v\d+(\.\d+){0,2}(\+\d+)?$/.test(v.version) ? v.version : v.commit;
+  appVersion = name + (v.dirty ? "*" : "");
   const title = `アプリの版: ${v.date} のコミット ${v.commit}${v.dirty ? " (コミットしていない変更を含む)" : ""}`;
   map.attributionControl.addAttribution(`<span title="${title}">${name === v.commit ? "版 " : ""}${name}${v.dirty ? "*" : ""}</span>`);
 }).catch(() => {});
+// ---- フィードバック ----
+// 書いた内容はサーバーが運営者のメールに届ける。送れたら入力欄を空にし、送れなければ書いた内容を残す
+let appVersion = ""; // version.json の版。手元のサーバーでは空
+$("feedback").onclick = () => {
+  $("fbmsg").textContent = "";
+  $("fbmsg").className = "";
+  $("fbsend").hidden = false;
+  $("fbcancel").textContent = "キャンセル";
+  $("feedbackdlg").showModal();
+  $("fbtext").focus();
+};
+$("fbcancel").onclick = () => $("feedbackdlg").close();
+$("fbform").onsubmit = async (e) => {
+  e.preventDefault();
+  const msg = $("fbmsg");
+  $("fbsend").disabled = true;
+  msg.className = "";
+  msg.textContent = "送っています…";
+  try {
+    const r = await fetch("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: $("fbtext").value,
+        email: $("fbemail").value,
+        env: { version: appVersion || location.host, screen: `${innerWidth}x${innerHeight}`, agent: navigator.userAgent },
+      }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "フィードバックを送れませんでした。しばらくしてからやり直してください");
+    $("fbtext").value = "";
+    msg.textContent = "送りました。ありがとうございます。";
+    $("fbsend").hidden = true;
+    $("fbcancel").textContent = "閉じる";
+  } catch (err) {
+    msg.className = "err";
+    msg.textContent = err.message === "Failed to fetch" ? "通信できませんでした。接続を確かめてやり直してください" : err.message;
+  } finally {
+    $("fbsend").disabled = false;
+  }
+};
 // 狭い画面で地図の下に出す内容を切り替える
 $("tabs").onclick = (e) => {
   const tab = e.target.dataset.tab;
