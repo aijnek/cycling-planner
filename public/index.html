@@ -270,6 +270,7 @@
       <form id="search" role="search">
         <input id="q" type="search" placeholder="地名・住所・建物名で検索" aria-label="場所を検索">
         <button>検索</button>
+        <button type="button" id="here" title="現在地を地点にする">現在地</button>
       </form>
       <ul id="results" aria-live="polite"></ul>
       <ol id="wps"></ol>
@@ -1549,6 +1550,58 @@ $("search").onsubmit = async (e) => {
   }
 };
 
+// ---- 現在地 ----
+
+// 現在地を {lat, lon} で返す。位置情報を使えないときや許可されなかったときは、画面に出す文面を持ったErrorにする
+function locate() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation || !window.isSecureContext) return reject(new Error("このブラウザでは現在地を使えません。"));
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve({ lat: coords.latitude, lon: coords.longitude }),
+      (err) => reject(new Error(err.code === err.PERMISSION_DENIED
+        ? "位置情報の利用が許可されていないため、現在地を使えません。"
+        : "現在地を取得できませんでした。")),
+      { timeout: 15000, maximumAge: 60000 },
+    );
+  });
+}
+
+// スタートやゴールがまだ無ければ、地図のクリックと同じく現在地をそこに置く。そろっていれば、検索結果と同じ形で使い道を選ばせる
+$("here").onclick = async () => {
+  setStatus("現在地を取得中…");
+  let p;
+  try {
+    p = await locate();
+  } catch (err) {
+    return setStatus(err.message, true);
+  }
+  setStatus("");
+  if (routePending || busy || choosing()) return; // 取得を待つ間に計算や候補選びが始まった場合
+  if (!start || !goal) return setEnd(start ? "goal" : "start", p);
+  const at = L.latLng(p.lat, p.lon);
+  if (in3d) three.moveTo([p.lat, p.lon], 14);
+  else map.setView(at, Math.max(map.getZoom(), 14));
+  const li = document.createElement("li");
+  const b = document.createElement("button");
+  b.className = "name";
+  b.textContent = "現在地";
+  b.onclick = () => openMenu(at);
+  li.append(b, palette(pointActions(at).map(([cls, label, title, fn]) => [cls, label, `現在地: ${title}`, fn])));
+  $("results").replaceChildren(li);
+  openMenu(at);
+};
+
+// 初めて開いたときは、地図の中心を現在地にする。作業中のルートを戻したときと、取得を待つ間に地図を動かしたり
+// 地点を置いたりしたときは動かさない。許可されなかったときや取得できなかったときは、最初の表示のままにする
+async function centerOnHere() {
+  const view = map.getCenter(), zoom = map.getZoom();
+  try {
+    const p = await locate();
+    if (start || goal || undoStack.length || in3d || !map.getCenter().equals(view) || map.getZoom() !== zoom) return;
+    map.setView([p.lat, p.lon], 13);
+  } catch {}
+}
+
 // ---- 周回ルートの候補 ----
 
 const LOOP_KEY = "route-prep-loop"; // 前回入れた条件 {km, ascent, dir}
@@ -2045,6 +2098,7 @@ async function restoreWork() {
     if (s && !start && !goal && !undoStack.length) openKept(s);
   } catch {}
   keepReady = true;
+  if (!start && !goal) centerOnHere();
 }
 
 const myNames = new Set(); // マイルートにあるルート名
