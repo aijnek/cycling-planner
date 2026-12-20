@@ -206,6 +206,7 @@
   .leaflet-container .leaflet-bar, .leaflet-container .leaflet-control-layers { border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); overflow: hidden; }
   .leaflet-container .leaflet-bar a:not(.leaflet-disabled) { color: var(--text-body); } /* 押せないボタンはLeafletの薄い色のままにする */
   .route-hit { cursor: grab; }
+  #map { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } /* 線の長押しで、文字の選択やメニューを出さない */
   #map.placing { cursor: none; } /* 次に置く地点のマーカーをカーソルの代わりに見せる */
   .leaflet-marker-draggable { cursor: grab; }
   .leaflet-marker-draggable .pt { transition: transform .1s; }
@@ -1492,42 +1493,105 @@ function addVia(p, near = p, avoid) {
 
 let routeDragged = false; // ルートの線を引っ張って離した直後のクリックでは、地点を置かない
 
-function startRouteDrag(e) {
-  if (e.originalEvent.shiftKey) return; // Shift+ドラッグは範囲の拡大に使う
-  e.originalEvent.preventDefault();
+// ルートの線をつかんだ場所grabから引っ張る。引っ張っている間は離したときに置かれるものを見せる。
+// カーソルや指の位置に経由地、つかんだ場所に通らない場所。move(latlng, containerPoint) で動かし、end() で離す。
+// heldなら (指の長押し) つかんだ時点から見せ、つかめたことが分かるようにする
+function dragRoute(grab, startPoint, held = false) {
   map.dragging.disable();
   grip.remove();
-  const grab = { lat: e.latlng.lat, lon: e.latlng.lng };
-  const from = closestOnRoute(grab);
-  // 引っ張っている間、離したときに置かれるものを見せる。カーソルの位置に経由地、つかんだ場所に通らない場所
-  const ghost = L.marker(e.latlng, { icon: icon("", "via"), interactive: false });
+  const at = { lat: grab.lat, lon: grab.lng };
+  const from = closestOnRoute(at);
+  const ghost = L.marker(grab, { icon: icon("", "via"), interactive: false });
   const band = L.polyline([], { color: "#4c3fe0", weight: 2, dashArray: "4 6", interactive: false });
   const preview = L.layerGroup([band, ghost]);
   if (nogos.length < NOGO_MAX) {
     L.circle([from.lat, from.lon], { radius: NOGO_RADIUS_M, color: "#cf222e", weight: 1, interactive: false }).addTo(preview);
     L.marker([from.lat, from.lon], { icon: icon(`×<b>${nogos.length + 1}</b>`, "nogo"), interactive: false, zIndexOffset: 1000 }).addTo(preview);
   }
-  const moved = (ev) => ev.containerPoint.distanceTo(e.containerPoint) >= 5;
-  let last = e;
-  const move = (ev) => {
-    last = ev;
-    ghost.setLatLng(ev.latlng);
-    band.setLatLngs([[from.lat, from.lon], ev.latlng]);
-    if (moved(ev)) preview.addTo(map);
-    else preview.remove();
+  let last = null; // 離したときに経由地を置く場所。つかんだ場所から5px以上動かしたときだけ
+  if (held) preview.addTo(map);
+  return {
+    move(latlng, point) {
+      last = point.distanceTo(startPoint) >= 5 ? latlng : null;
+      ghost.setLatLng(latlng);
+      band.setLatLngs([[from.lat, from.lon], latlng]);
+      if (last || held) preview.addTo(map);
+      else preview.remove();
+    },
+    end() {
+      preview.remove();
+      map.dragging.enable();
+      // 離したあとに届くクリックで地点を置かない。指ではクリックが少し遅れて届くことがあるので、しばらく待つ
+      if (last || held) {
+        routeDragged = true;
+        setTimeout(() => (routeDragged = false), 500);
+      }
+      if (!last) return; // 動かしていなければ何もしない
+      // 順番はつかんだ場所で決め、座標は離した場所にする。つかんだ場所は通らない場所にして、元の道に戻る経路を防ぐ
+      addVia({ lat: last.lat, lon: last.lng }, at, from);
+    },
   };
+}
+
+function startRouteDrag(e) {
+  if (e.originalEvent.shiftKey) return; // Shift+ドラッグは範囲の拡大に使う
+  e.originalEvent.preventDefault();
+  const drag = dragRoute(e.latlng, e.containerPoint);
+  const move = (ev) => drag.move(ev.latlng, ev.containerPoint);
   map.on("mousemove", move);
   document.addEventListener("mouseup", () => {
     map.off("mousemove", move);
-    preview.remove();
-    map.dragging.enable();
-    if (!moved(last)) return; // 動かしていなければ何もしない
-    routeDragged = true;
-    setTimeout(() => (routeDragged = false));
-    // 順番はつかんだ場所で決め、座標は離した場所にする。つかんだ場所は通らない場所にして、元の道に戻る経路を防ぐ
-    addVia({ lat: last.latlng.lat, lon: last.latlng.lng }, grab, from);
+    drag.end();
   }, { once: true });
 }
+
+// 指では、ルートの線の上を長押しすると線を引っ張れる。すぐに動かしたときは地図を動かす操作のままにする
+const HOLD_MS = 500, HOLD_SLOP = 10, HOLD_REACH = 20; // 長押しの時間、その間に動いてよい距離、線から離れていてよい距離 (px)
+const touches = new Set(); // 画面に触れている指
+document.addEventListener("pointerdown", (e) => e.pointerType !== "mouse" && touches.add(e.pointerId), true);
+for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, (e) => touches.delete(e.pointerId), true);
+map.getContainer().addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse") return;
+  const cancel = () => { clearTimeout(timer); document.removeEventListener("pointermove", wait); document.removeEventListener("pointerup", lift); document.removeEventListener("pointercancel", lift); };
+  const lift = (ev) => ev.pointerId === e.pointerId && cancel();
+  const wait = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > HOLD_SLOP) cancel();
+  };
+  let timer;
+  // 2本目の指 (つまんで拡大) や、印・ボタン・メニューの上では始めない
+  if (touches.size > 1 || !route || routePending || busy || in3d || choosing() || e.target.closest(".leaflet-marker-icon, .leaflet-control, .leaflet-popup")) return;
+  const point = map.mouseEventToContainerPoint(e);
+  const on = closestOnRoute(mapLatLng(point));
+  if (map.latLngToContainerPoint([on.lat, on.lon]).distanceTo(point) > HOLD_REACH) return;
+  document.addEventListener("pointermove", wait);
+  document.addEventListener("pointerup", lift);
+  document.addEventListener("pointercancel", lift);
+  timer = setTimeout(() => {
+    cancel();
+    if (touches.size > 1 || !route || routePending) return;
+    map.closePopup();
+    const drag = dragRoute(L.latLng(on.lat, on.lon), point, true);
+    const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      ev.preventDefault();
+      const p = map.mouseEventToContainerPoint(ev);
+      drag.move(map.containerPointToLatLng(p), p);
+    };
+    const up = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
+      document.removeEventListener("pointercancel", up);
+      if (ev.type === "pointercancel") drag.move(L.latLng(on.lat, on.lon), point); // 取りやめられたら経由地を置かない
+      drag.end();
+    };
+    document.addEventListener("pointermove", move, { passive: false });
+    document.addEventListener("pointerup", up);
+    document.addEventListener("pointercancel", up);
+  }, HOLD_MS);
+});
+const mapLatLng = (point) => { const ll = map.containerPointToLatLng(point); return { lat: ll.lat, lon: ll.lng }; };
 
 // スタートかゴールをpに置く。離れた場所に置くこともあるので、計算が終わったらルート全体が入るように地図を合わせる
 function setEnd(cls, p) {
