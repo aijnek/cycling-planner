@@ -206,7 +206,10 @@
   .leaflet-marker-draggable .pt { transition: transform .1s; }
   .leaflet-marker-draggable:hover .pt { transform: scale(1.2); }
   .pt.slot { background: none; box-shadow: none; border-style: dashed; } /* まだ置いていないスタートとゴール */
-  .pt.slot.start { border-color: #1a7f37; color: #1a7f37; } .pt.slot.goal { border-color: #cf222e; color: #cf222e; }
+  .pt.slot.start { border-color: #1a7f37; color: #1a7f37; } .pt.slot.goal { border-color: #cf222e; color: #cf222e; } .pt.slot.via { border-color: var(--route); color: var(--route); }
+  ol#wps li.found { padding: 0 0 0 34px; } /* 経由地の検索結果。入力欄の下に字下げして並べる */
+  ol#wps li.found button { flex: 1; min-width: 0; text-align: left; border: 0; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  ol#wps li.found.note { color: var(--muted); font-size: 12.5px; padding-left: 40px; }
   .pick .leaflet-popup-content { margin: 8px 10px; }
   #fit svg { vertical-align: middle; }
   #view3d { width: auto; padding: 0 10px; font-size: 13px; font-weight: 500; white-space: nowrap; }
@@ -925,7 +928,7 @@ function drawWps() {
     }
     return li;
   };
-  $("wps").replaceChildren(...(start ? [] : [slot("start", "S", "スタート")]), ...entries().map((e) => {
+  const rows = entries().map((e) => {
     const li = document.createElement("li");
     li.innerHTML = `<span class="pt ${e.cls}">${e.label}</span><input type="text" class="name" maxlength="80" autocomplete="off" title="クリックして名前を変更"><button class="x" aria-label="削除">×</button>`;
     const input = li.querySelector("input");
@@ -944,7 +947,61 @@ function drawWps() {
     };
     li.querySelector("button").onclick = () => removePoint(e);
     return li;
-  }), ...(goal ? [] : [slot("goal", "G", "ゴール")]));
+  });
+  // スタートとゴールがそろったら、ゴールの手前に経由地を名前で探して足す欄を出す
+  if (start && goal) rows.splice(-1, 0, viaSlot());
+  $("wps").replaceChildren(...(start ? [] : [slot("start", "S", "スタート")]), ...rows, ...(goal ? [] : [slot("goal", "G", "ゴール")]));
+}
+
+// 経由地を足す欄。地名で探して候補を下に並べ、選んだ場所を地図のクリックと同じく経由地に足す (順番はルートに沿って決まる)
+function viaSlot() {
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="pt slot via">+</span><input type="search" class="name" placeholder="経由地を追加" aria-label="経由地を地名・住所・建物名で探す" autocomplete="off">`;
+  const input = li.querySelector("input");
+  let found = [], seq = 0;
+  const clear = () => { for (const el of found) el.remove(); found = []; };
+  const show = (els) => { clear(); found = els; li.after(...els); };
+  const note = (text) => {
+    const n = document.createElement("li");
+    n.className = "found note";
+    n.textContent = text;
+    show([n]);
+  };
+  input.oninput = () => { if (!input.value) { seq++; clear(); } };
+  input.onblur = () => drawWps(); // 入力中に見送った作り直しをここで行う。内容が同じなら候補は残る
+  input.onkeydown = async (ev) => {
+    if (ev.isComposing) return;
+    if (ev.key === "Escape") { input.value = ""; seq++; clear(); return; }
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    const query = input.value.trim();
+    if (!query) return;
+    const mine = ++seq;
+    note("検索中…");
+    try {
+      const results = await geocode(query);
+      if (mine !== seq) return;
+      if (!results.length) return note("見つかりませんでした。");
+      show(results.map((res) => {
+        const row = document.createElement("li");
+        row.className = "found";
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = b.title = res.name;
+        b.onclick = () => {
+          const at = L.latLng(res.lat, res.lon);
+          if (in3d) three.moveTo([res.lat, res.lon], 14);
+          else map.setView(at, Math.max(map.getZoom(), 14));
+          addVia({ lat: res.lat, lon: res.lon, name: res.name.split(",")[0] });
+        };
+        row.append(b);
+        return row;
+      }));
+    } catch (err) {
+      if (mine === seq) note(err.message);
+    }
+  };
+  return li;
 }
 
 // 入力中に地点が増えたり並びが変わったりしても、名前を付けようとした地点を位置で見つける
@@ -1508,6 +1565,16 @@ $("clear").onclick = () => {
 
 $("q").oninput = (e) => { if (!e.target.value) $("results").replaceChildren(); };
 
+// 地名や住所から場所の候補を返す [{name, lat, lon}]
+async function geocode(query) {
+  const r = await fetch("/api/geocode", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query }),
+  });
+  return (await answer(r)).results;
+}
+
 $("search").onsubmit = async (e) => {
   e.preventDefault();
   const query = $("q").value.trim();
@@ -1520,20 +1587,15 @@ $("search").onsubmit = async (e) => {
   };
   note("検索中…");
   try {
-    const r = await fetch("/api/geocode", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query }),
-    });
-    const j = await answer(r);
-    if (!j.results.length) return note("見つかりませんでした。");
+    const results = await geocode(query);
+    if (!results.length) return note("見つかりませんでした。");
     const show = (res, open = true) => {
       const at = L.latLng(res.lat, res.lon);
       if (in3d) three.moveTo([res.lat, res.lon], 14);
       else map.setView(at, Math.max(map.getZoom(), 14));
       if (open) openMenu(at, res.name.split(",")[0]);
     };
-    $("results").replaceChildren(...j.results.map((res) => {
+    $("results").replaceChildren(...results.map((res) => {
       const li = document.createElement("li");
       const b = document.createElement("button");
       b.className = "name";
@@ -1544,7 +1606,7 @@ $("search").onsubmit = async (e) => {
       li.append(b, palette(pointActions(L.latLng(res.lat, res.lon), res.name.split(",")[0]).map(use)));
       return li;
     }));
-    show(j.results[0]);
+    show(results[0]);
   } catch (err) {
     note(err.message);
   }
