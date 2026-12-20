@@ -42,8 +42,8 @@ const Open: React.FC = () => {
       <Bubble at={48} x={1150} y={430}>トンネルは避けて</Bubble>
       <Bubble at={86} x={1020} y={610}>経由地2を外して</Bubble>
       <AbsoluteFill style={{justifyContent: 'center', alignItems: 'center', fontFamily: FONT, fontWeight: 700, color: '#fff', textAlign: 'center', lineHeight: 1.32, textShadow: `0 4px 40px ${SHADOW(0.6)}`, opacity: 1 - prog(f, 286, 298, Easing.in(Easing.cubic))}}>
-        <div style={{fontSize: 136, ...line(0)}}>言葉で直せる</div>
-        <div style={{fontSize: 104, ...line(1)}}>自転車のルートプランナー</div>
+        <div style={{fontSize: 124, ...line(0)}}>のんびり走りたい人の</div>
+        <div style={{fontSize: 104, ...line(1)}}>サイクリングルートプランナー</div>
       </AbsoluteFill>
       <Credit dark style={{right: 24, top: 1048, opacity: 0.85 * (1 - prog(f, 286, 298))}}>国土地理院の地理院タイルを加工して作成</Credit>
     </AbsoluteFill>
@@ -271,7 +271,7 @@ const End: React.FC = () => {
     <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(27,24,18,.6), rgba(27,24,18,.7))'}} />
     <AbsoluteFill style={{justifyContent: 'center', alignItems: 'center', paddingBottom: 70}}>
       <div style={{fontWeight: 700, fontSize: 132, letterSpacing: '-0.02em', textShadow: `0 4px 50px ${SHADOW(0.6)}`, ...a(0)}}>Route Prep</div>
-      <div style={{fontWeight: 700, fontSize: 52, marginTop: 22, ...a(1)}}>言葉で直せる自転車のルートプランナー</div>
+      <div style={{fontWeight: 700, fontSize: 52, marginTop: 22, ...a(1)}}>のんびり走りたい人のサイクリングルートプランナー</div>
     </AbsoluteFill>
     <div style={{position: 'absolute', left: 0, right: 0, bottom: 40, textAlign: 'center', fontWeight: 400, fontSize: 20, lineHeight: 1.65, color: 'rgba(255,255,255,.86)', opacity: prog(F, 3350, 3380)}}>
       地図、航空写真、標高、地名は国土地理院の地理院タイルを加工して作成 ・ 経路のデータ © OpenStreetMap contributors ・ 経路計算 BRouter<br />
