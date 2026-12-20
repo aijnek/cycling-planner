@@ -36,6 +36,19 @@ class Unauthorized extends Error {} // ログインが要る
 
 // AIへの依頼に求めるログインと利用回数 (login.js)。COGNITO_USER_POOL_ID がなければ、ログインなしで使える
 const login = process.env.COGNITO_USER_POOL_ID ? await import("./login.js") : null;
+// 利用状況の数をCloudWatchに送るときの環境名 (dev、prod)。AWSで動くときだけ設定され、手元では何も出さない
+const METRICS_STAGE = process.env.METRICS_STAGE;
+// 書き出しの回数を1つ数える。CloudWatchの埋め込みメトリクス形式 (EMF) で標準出力に1行出すと、CloudWatchが数に変える。
+// 出すのは環境名と形式 (gpx、fit) と回数だけで、ルートや利用者の情報は入れない
+function countExport(format) {
+  if (!METRICS_STAGE || !["gpx", "fit"].includes(format)) return;
+  console.log(JSON.stringify({
+    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: "RoutePrep", Dimensions: [["Stage", "Format"]], Metrics: [{ Name: "Exports", Unit: "Count" }] }] },
+    Stage: METRICS_STAGE,
+    Format: format,
+    Exports: 1,
+  }));
+}
 // ログインのトークンを入れるヘッダー。Authorizationは、限定公開の間の合言葉 (Basic認証) にブラウザが使うので使わない
 const TOKEN_HEADER = "x-user-token";
 
@@ -1430,7 +1443,10 @@ const server = http.createServer(async (req, res) => {
       const [start] = normPoints([body.start], 1, 1);
       json(200, { candidates: await planLoops(start, target, bearing, normPrefs(body.prefs), normPoints(body.nogos ?? [], 0, 20)) });
     } else if (req.method === "POST" && req.url === "/api/cues") {
-      json(200, { cues: await turnCues(normLine((await readJson(req, 2_000_000)).coords)) });
+      // 画面はGPXとFITを書き出すたびに案内を作るので、ここで書き出しの回数を数える
+      const body = await readJson(req, 2_000_000);
+      json(200, { cues: await turnCues(normLine(body.coords)) });
+      countExport(body.format);
     } else if (req.method === "POST" && req.url === "/api/geocode") {
       const { query } = await readJson(req);
       if (typeof query !== "string" || !query.trim() || query.length > 200) throw new BadRequest("検索語が不正です");
