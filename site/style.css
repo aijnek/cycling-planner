@@ -143,8 +143,7 @@ details p { padding: 0 4px 24px; color: var(--text-muted); }
 .foot { padding: 56px 0 64px; background: var(--night); color: rgba(255, 255, 255, .68); font-size: 13px; line-height: 1.8; }
 .foot a { color: var(--slate-200); }
 .foot-brand { font-family: var(--font-display); font-size: var(--text-md); font-weight: 700; color: #fff; }
-.foot h2 { margin: var(--space-6) 0 var(--space-2); font-family: var(--font-body); font-size: 13px; font-weight: 600; color: #fff; }
-.foot ul { margin: 0; padding-left: 1.2em; }
+.credit { margin-top: var(--space-4); }
 .license { margin-top: var(--space-5); }
 .legal a { margin-right: 16px; }
 
