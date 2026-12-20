@@ -5,6 +5,7 @@ import { extname } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { analyze } from "./public/grade.js";
 import { gsiElevation } from "./gsi.js";
+import { normFeedback, sendFeedback, FeedbackError, FeedbackLimit } from "./feedback.js";
 
 // 待ち受けるアドレス。Lambda Web Functions は AWS_LAMBDA_HTTP_ENDPOINT に "host:port" の形で渡してくる。
 // それ以外では HOST と PORT で変えられる。APIキーを使うエンドポイントがあるので、既定では外部から接続させない
@@ -1455,6 +1456,16 @@ const server = http.createServer(async (req, res) => {
     } else if (req.method === "POST" && req.url === "/api/reverse-geocode") {
       const [point] = normPoints([await readJson(req)], 1, 1);
       json(200, { name: await reverseGeocode(point) });
+    } else if (req.method === "POST" && req.url === "/api/feedback") {
+      const fb = normFeedback(await readJson(req, 20_000));
+      try {
+        await sendFeedback(fb);
+      } catch (e) {
+        if (e instanceof FeedbackLimit) throw e;
+        console.error(e); // AWSのエラー文は画面に出さない
+        throw new Error("フィードバックを送れませんでした。しばらくしてからやり直してください");
+      }
+      json(200, { ok: true });
     } else if (req.method === "GET" && req.url === "/api/session") {
       // 画面が、ログインが要るかどうかと今月の利用回数を知るために呼ぶ
       const user = login && await login.userOf(req.headers[TOKEN_HEADER]);
@@ -1495,7 +1506,7 @@ const server = http.createServer(async (req, res) => {
       json(404, { error: "not found" });
     }
   } catch (e) {
-    const status = e instanceof BadRequest ? 400 : e instanceof Unauthorized ? 401
+    const status = e instanceof BadRequest || e instanceof FeedbackError ? 400 : e instanceof FeedbackLimit ? 429 : e instanceof Unauthorized ? 401
       : login && e instanceof login.LimitReached ? 429 : e instanceof Busy ? 503 : 502;
     if (status === 502) console.error(e);
     if (!res.headersSent) json(status, { error: e.message });
