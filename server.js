@@ -1346,16 +1346,22 @@ const PUBLIC = new URL("./public/", import.meta.url);
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".png": "image/png",
+  ".jpg": "image/jpeg", ".webp": "image/webp", ".mp4": "video/mp4",
 };
 // 拡張子のないURLで開くページ。公開時はCloudFront側で同じ置き換えをする
-const PAGES = { "/": "/index.html", "/flyover": "/flyover.html" };
+const PAGES = { "/": "/index.html", "/flyover": "/flyover.html", "/about/": "/about/index.html" };
+// 紹介ページ (site/) は、本番と同じく /about/ の下で配る
+const SITE = new URL("./site/", import.meta.url);
+const SITE_PREFIX = "/about/";
 
-// public/ のファイルを返す。該当するファイルがなければnull
+// public/ (/about/ の下は site/) のファイルを返す。該当するファイルがなければnull
 async function publicFile(pathname) {
-  const path = PAGES[pathname] ?? pathname;
-  const file = new URL(`.${path}`, PUBLIC);
+  let path = PAGES[pathname] ?? pathname;
+  let root = PUBLIC;
+  if (path.startsWith(SITE_PREFIX)) [path, root] = [path.slice(SITE_PREFIX.length - 1), SITE];
+  const file = new URL(`.${path}`, root);
   const type = TYPES[extname(path)];
-  if (!type || !file.pathname.startsWith(PUBLIC.pathname)) return null; // public/ の外は返さない
+  if (!type || !file.pathname.startsWith(root.pathname)) return null; // public/ (site/) の外は返さない
   const body = await readFile(file).catch(() => null);
   return body && { type, body };
 }
@@ -1367,7 +1373,11 @@ const server = http.createServer(async (req, res) => {
   };
   try {
     const file = req.method === "GET" ? await publicFile(req.url.split("?")[0]) : null;
-    if (file) {
+    if (req.method === "GET" && req.url.split("?")[0] === "/about") {
+      // 紹介ページは画像などを相対パスで読むので、末尾に / を付けたURLで開き直させる
+      res.writeHead(301, { Location: "/about/" });
+      res.end();
+    } else if (file) {
       res.writeHead(200, { "Content-Type": file.type });
       res.end(file.body);
     } else if (req.method === "POST" && req.url === "/api/route") {
