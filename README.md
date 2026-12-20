@@ -99,7 +99,7 @@ npm start
 
 `ANTHROPIC_FEDERATION_RULE_ID` を設定すると、サーバーはAWSのSTS（`GetWebIdentityToken`）から受け取った署名付きのトークンをAnthropicの短期間のアクセストークンに交換して使い、`ANTHROPIC_API_KEY` は使いません。実行ロールには `sts:GetWebIdentityToken` の許可が、`BROUTER_AUTH=iam` のときは関数URLを呼ぶ許可（`lambda:InvokeFunctionUrl` と `lambda:InvokeFunction`）が要ります。
 
-画面のファイルは `public/` にまとめてあります。手元ではサーバーが配信し、公開するときは `public/` の中身をそのまま静的ファイルの置き場（S3など）に置いて、`/api/` 以下だけをサーバーに渡します。`/` は `index.html`、`/flyover` は `flyover.html` を返すように、配信側で設定します。
+画面のファイルは `public/` にまとめてあります。手元ではサーバーが配信し、公開するときは `public/` の中身をそのまま静的ファイルの置き場（S3など）に置いて、`/api/` 以下だけをサーバーに渡します。`/` は `index.html`、`/flyover` は `flyover.html` を返すように、配信側で設定します。公開時はデプロイの際に `version.json`（`{"commit": "コミットの短いID", "date": "YYYY-MM-DD", "dirty": false}`）も置くと、地図右下の出典の並びに「版 a1b2c3d」のように動いている版が出ます（日付は文字にマウスを重ねると出ます。`dirty` がtrueなら末尾に `*`）。手元のサーバーにはこのファイルがないので出ません。
 
 ## 構成
 

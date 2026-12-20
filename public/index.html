@@ -466,6 +466,13 @@ poiToggle.firstChild.onchange = (e) => {
 // 何に使っているかと、BRouterなどのソフトウェアは「出典の詳細」(credits.html) に書く
 map.attributionControl.addAttribution('&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>');
 map.attributionControl.addAttribution('<a href="/credits.html" target="_blank">出典の詳細</a>');
+// 公開時はデプロイの際に version.json が置かれる。開発環境と本番で、どの版が動いているかを見分けるために出す。
+// 狭い画面でも出典が1行に収まるよう、コミットのIDだけを出し、日付は title に入れる。手元のサーバーにはないので出ない
+fetch("/version.json").then((r) => r.ok ? r.json() : null).then((v) => {
+  if (!/^[0-9a-f]{7,40}$/.test(v?.commit) || !/^\d{4}-\d{2}-\d{2}$/.test(v?.date)) return;
+  const title = `アプリの版: ${v.date} のコミット ${v.commit}${v.dirty ? " (コミットしていない変更を含む)" : ""}`;
+  map.attributionControl.addAttribution(`<span title="${title}">版 ${v.commit}${v.dirty ? "*" : ""}</span>`);
+}).catch(() => {});
 // 狭い画面で地図の下に出す内容を切り替える
 $("tabs").onclick = (e) => {
   const tab = e.target.dataset.tab;
