@@ -54,7 +54,7 @@ p { margin: 0; }
   background: var(--night) url("img/hero-poster.webp") center / cover;
   color: #fff;
 }
-/* 映像の右下に入っている出典の帯は拡大して画面外に出し、同じ内容を .hero-note に書く */
+/* 映像の右下に入っている出典の帯は拡大して画面外に出す。出典はフッターの一覧に書く */
 .hero-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; transform: scale(1.06); transform-origin: 50% 20%; }
 /* 文字を読めるようにする暗い膜 */
 .hero-shade {
@@ -66,9 +66,8 @@ p { margin: 0; }
 .hero-inner { padding: 96px 0 110px; }
 .hero h1 { font-size: clamp(38px, 6.2vw, 68px); line-height: 1.25; word-break: keep-all; letter-spacing: 0; color: #fff; text-shadow: 0 2px 24px rgba(0, 0, 0, .35); }
 .cta { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-10); }
-/* 地図の注記のように、背景の映像のルートの値と出典を右下に小さく出す */
+/* 地図の注記のように、背景の映像のルートの値を右下に小さく出す */
 .hero-note { position: absolute; left: 14px; right: 14px; bottom: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; word-break: keep-all; font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .8); text-shadow: 0 1px 6px rgba(0, 0, 0, .5); }
-.hero-note span + span { font-size: 11px; color: rgba(255, 255, 255, .65); }
 
 /* セクション共通 */
 section { padding: 112px 0; }
