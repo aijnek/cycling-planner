@@ -39,15 +39,16 @@ const login = process.env.COGNITO_USER_POOL_ID ? await import("./login.js") : nu
 // 利用状況の数をCloudWatchに送るときの環境名 (dev、prod)。AWSで動くときだけ設定され、手元では何も出さない
 const METRICS_STAGE = process.env.METRICS_STAGE;
 // 書き出しの回数を1つ数える。CloudWatchの埋め込みメトリクス形式 (EMF) で標準出力に1行出すと、CloudWatchが数に変える。
-// 出すのは環境名と形式 (gpx、fit) と回数だけで、ルートや利用者の情報は入れない
+// 出すのは環境名と形式 (gpx、fit) と回数だけで、ルートや利用者の情報は入れない。
+// console.log はLambdaがJSONの記録に包んでしまい、CloudWatchが数に変えないので、標準出力へ直接書く
 function countExport(format) {
   if (!METRICS_STAGE || !["gpx", "fit"].includes(format)) return;
-  console.log(JSON.stringify({
+  process.stdout.write(JSON.stringify({
     _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: "RoutePrep", Dimensions: [["Stage", "Format"]], Metrics: [{ Name: "Exports", Unit: "Count" }] }] },
     Stage: METRICS_STAGE,
     Format: format,
     Exports: 1,
-  }));
+  }) + "\n");
 }
 // ログインのトークンを入れるヘッダー。Authorizationは、限定公開の間の合言葉 (Basic認証) にブラウザが使うので使わない
 const TOKEN_HEADER = "x-user-token";
