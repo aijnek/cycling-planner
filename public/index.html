@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>Cycling Route Planner</title>
+<title>Route Prep</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -220,7 +220,8 @@
   #tabs, #msplit { display: none; }
   /* 狭い画面では地図の下を地点・ルート情報・AIのタブで切り替え、選んだ1つに残りの高さを全部使う */
   @media (max-width: 760px) {
-    body { grid-template-columns: 1fr; grid-template-rows: min(var(--map, 42%), 70%) auto minmax(0, 1fr); }
+    /* 列は画面の幅に固定する。中身が少しでも広いと、iPhoneのSafariは画面全体を広げて右端が欠けるため */
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: min(var(--map, 42%), 70%) auto minmax(0, 1fr); }
     #map, #map3d { grid-area: 1 / 1; }
     #tabs { grid-area: 2 / 1; display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--canvas); }
     #tabs button { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; padding: 8px 0; background: none; color: var(--muted); }
@@ -250,7 +251,7 @@
 <aside>
   <div id="top">
     <section class="row" style="justify-content: space-between">
-      <h1>Cycling Route Planner</h1>
+      <h1>Route Prep</h1>
       <button id="import" aria-haspopup="dialog">開く</button>
       <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="取り込むGPXファイル" hidden>
     </section>
