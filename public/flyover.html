@@ -64,7 +64,10 @@
   /* スタートとゴールの印。メイン画面の .pt と同じ見た目で、補給・休憩地点の印より手前に出す */
   .end { z-index: 1; }
   .pt { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 600 12px system-ui; border: 2px solid #fff; box-shadow: 0 1px 4px #0007; }
-  .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; }
+  .pt.start { background: #1a7f37; } .pt.goal { background: #cf222e; } .pt.via { background: #4c3fe0; }
+  /* 名前を付けた経由地。番号の印の右に名前を地名の目印と同じ文字で出す */
+  .via { position: relative; z-index: 1; }
+  .via span { position: absolute; left: 32px; top: 50%; transform: translateY(-50%); white-space: nowrap; color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 0 3px #141821, 0 0 3px #141821, 0 0 6px #141821cc; }
   .landmark.on { opacity: 1; }
 </style>
 </head>
@@ -128,7 +131,7 @@ async function loadRoute() {
   return { name: "サンプル: 林道鋸山線（奥多摩駅側から大ダワ方面へ）", coords };
 }
 
-const { name, coords, road, pois, eleSource } = await loadRoute(); // coords: [[lat, lon, ele]]、eleSource: 標高の出所 (server.jsのele_source)、road: 道路の種類の区間 [{from, to: coordsの番号, kinds}]、pois: 補給・休憩地点
+const { name, coords, road, pois, eleSource, vias } = await loadRoute(); // coords: [[lat, lon, ele]]、eleSource: 標高の出所 (server.jsのele_source)、road: 道路の種類の区間 [{from, to: coordsの番号, kinds}]、pois: 補給・休憩地点、vias: 名前を付けた経由地 [{lat, lon, name, label}]
 if (name) document.title = `${name} | Ride3D | Route Prep`; // ルートの名前は画面には出さず、タブの名前にする
 
 // ルートの線はメイン画面と同じく道路の種類で塗り分ける。道路の情報がなければ (サンプルや古いタブから開いたとき) 一般道の色の1本の線にする
@@ -528,8 +531,17 @@ const poiMarkers = (pois ?? []).filter((p) => POI_KINDS[p.kind]).map((p) => {
   el.title = p.name ? `${p.name}（${POI_KINDS[p.kind][0]}）` : POI_KINDS[p.kind][0];
   return { p, shown: false, marker: new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]) };
 });
+// 名前を付けた経由地も、補給・休憩地点と同じ範囲に来たら出す
+const viaMarkers = (vias ?? []).map((p) => {
+  const el = document.createElement("div");
+  el.className = "via";
+  el.innerHTML = `<div class="pt via"></div><span></span>`;
+  el.firstChild.textContent = p.label;
+  el.lastChild.textContent = p.name;
+  return { p, shown: false, marker: new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]) };
+});
 function drawPois(rider) {
-  for (const m of poiMarkers) {
+  for (const m of [...poiMarkers, ...viaMarkers]) {
     const on = distM(rider, [m.p.lat, m.p.lon]) <= POI_RANGE;
     if (on !== m.shown) on ? m.marker.addTo(map) : m.marker.remove();
     m.shown = on;
