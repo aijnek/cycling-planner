@@ -163,7 +163,7 @@ const Loops: React.FC = () => {
   </>;
 };
 
-// ---- 37.5〜45秒: 受け取ったルートを取り込んで一部だけ変える
+// ---- 37.5〜45秒: 読み込んだルートの一部だけを変える
 const T4 = 2250; // 場面の始まり (動画のコマ)
 const MB = B.marks;
 const K4: Cam[] = [
@@ -185,7 +185,7 @@ const Edit: React.FC = () => {
   const F = useCurrentFrame(), g = F - T4, f = editFrame(g); const d = B.data, [, i1, , i3] = d.st1.wpIndex;
   const hl = 1 - prog(g, MB.view3d - 44, MB.view3d - 30);
   return <>
-    <Headline from={T4} to={T4 + 159}>受け取った<Em>ルート</Em>を取り込んで</Headline>
+    <Headline from={T4} to={T4 + 159}>読み込んだ<Em>ルート</Em>を</Headline>
     <Headline from={T4 + 159} to={T4 + 460}><Em color={C.orange}>変えたい所だけ</Em>計算し直す</Headline>
     <AppWindow name="s4" meta={B} f={f} keys={K4} style={{opacity: prog(F, T4, T4 + 8)}} overlay={(px, z) => <>
       {f > MB.gpx + 2 && f < MB.loaded + 16 ? (() => {
