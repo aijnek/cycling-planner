@@ -2516,6 +2516,12 @@ async function send(retry) {
   const save = () => { if (!saved) checkpoint(); saved = true; };
 
   let sources = [];
+  let answerEl = null; // AIの回答の吹き出し。回答が出たあとは、長くても最初から読めるよう回答の先頭を表示する
+  const scrollLog = () => {
+    const log = $("log");
+    if (answerEl) log.scrollTop += answerEl.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    else log.scrollTop = log.scrollHeight;
+  };
   const onEvent = (ev) => {
     if (ev.type === "sources") {
       sources = ev.sources;
@@ -2549,7 +2555,7 @@ async function send(retry) {
       draw();
       const reply = ev.reply || "ルートを更新しました。";
       conversation.push({ role: "assistant", content: reply });
-      bubble("assistant", reply);
+      answerEl = bubble("assistant", reply);
       // ウェブ検索で見つかったページ
       const links = sources.filter((s) => /^https?:\/\//.test(s.url)).map((s) => {
         const a = document.createElement("a");
@@ -2563,7 +2569,7 @@ async function send(retry) {
     } else if (ev.type === "error") {
       throw new Error(ev.message);
     }
-    $("log").scrollTop = $("log").scrollHeight;
+    scrollLog();
   };
 
   try {
@@ -2613,6 +2619,7 @@ async function send(retry) {
   busy = false;
   $("send").disabled = false;
   drawSide();
+  if (answerEl) scrollLog(); // 操作できるようになってサイドパネルの高さが変わっても、回答の先頭を表示したままにする
 }
 
 $("send").onclick = () => send();
