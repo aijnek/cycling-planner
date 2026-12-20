@@ -629,7 +629,9 @@ let route = null;     // {coords: [[lat, lon, ele]], stats, wpIndex?, waypoints?
 let routeName = "";   // ルート名。取り込んだGPXの名前か、前に書き出したときの名前。空なら日付と距離から付ける
 const defaultRouteName = () => `Route ${new Date().toISOString().slice(0, 10)} ${route.stats.distance_km}km`;
 let loops = null;     // 周回ルートの候補 [{waypoints, route}]。いまのルートがこの中の1本である間だけ、一覧と地図に出す
-let history = [];     // AIとの会話 {role, content}
+// AIとの会話 {role, content}。history という名前にしない: 一番外の let は window.history を隠し、
+// iPhoneのChromeではログインから戻ったときの replaceState が TypeError で止まった (2026-12-20)
+let conversation = [];
 let busy = false, routeSeq = 0;
 let routePending = false; // 地点を変えたあと、新しいルートがまだ届いていない間はtrue
 let prof = null;          // 標高プロファイルの点 {pts: [[lat, lon, ele]], xs: スタートからの距離(m), grid, max, climbs, bands} (route-view.jsのprofileOfの結果)
@@ -2226,7 +2228,7 @@ async function startLogin() {
 async function finishLogin() {
   const q = new URLSearchParams(location.search);
   if (!q.has("code") && !q.has("error")) return;
-  window.history.replaceState(null, "", location.pathname); // codeをURLに残さない (historyという名前はAIとの会話に使っている)
+  window.history.replaceState(null, "", location.pathname); // codeをURLに残さない
   let sent = null;
   try { sent = JSON.parse(sessionStorage.getItem(AUTH_KEY)); sessionStorage.removeItem(AUTH_KEY); } catch {}
   const fresh = q.has("code") && sent && sent.state === q.get("state")
@@ -2276,7 +2278,7 @@ function bubble(cls, text) {
 // AIとのやりとりを消す。スタートやゴールを変えたり、ルートを作り直したりしたあとは、
 // 前のルートについてのやりとりが合わなくなるため。元に戻すでAIのルートに戻っても、やりとりは戻さない
 function clearChat() {
-  history = [];
+  conversation = [];
   $("log").replaceChildren();
 }
 
@@ -2293,7 +2295,7 @@ async function send(retry) {
     $("msg").value = "";
     bubble("user", text);
   }
-  history.push({ role: "user", content: text });
+  conversation.push({ role: "user", content: text });
   const steps = bubble("steps", "考え中…");
   // AIが何か変える最初の1回だけ控えて、依頼1回分をまとめて元に戻せるようにする
   let saved = false;
@@ -2332,7 +2334,7 @@ async function send(retry) {
       pins = [];
       draw();
       const reply = ev.reply || "ルートを更新しました。";
-      history.push({ role: "assistant", content: reply });
+      conversation.push({ role: "assistant", content: reply });
       bubble("assistant", reply);
       // ウェブ検索で見つかったページ
       const links = sources.filter((s) => /^https?:\/\//.test(s.url)).map((s) => {
@@ -2356,7 +2358,7 @@ async function send(retry) {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(token && { [TOKEN_HEADER]: token }) },
       body: JSON.stringify({
-        messages: history,
+        messages: conversation,
         points: entries().map((e) => ({ ...e.p, label: e.label })),
         prefs,
         pins,
@@ -2376,9 +2378,9 @@ async function send(retry) {
       // 空行は、応答を待つ間に接続を保つためにサーバーが送るもの
       for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) if (i > 0) onEvent(JSON.parse(buf.slice(0, i)));
     }
-    if (history.at(-1).role === "user") throw new Error("応答が途中で切れました。");
+    if (conversation.at(-1).role === "user") throw new Error("応答が途中で切れました。");
   } catch (e) {
-    history.pop(); // 失敗した依頼は会話履歴に残さない
+    conversation.pop(); // 失敗した依頼は会話履歴に残さない
     // 通信が切れたときはブラウザの英語のエラー文になるので、言い換える
     const failed = bubble("error", e instanceof TypeError ? "通信が途中で切れました。" : e.message);
     if (e.status === 401) {
