@@ -67,7 +67,7 @@ export async function sendFeedback({ text, email, env }) {
     "",
     "----",
     `返信先: ${email || "(なし)"}`,
-    `版: ${env.version || "(不明)"}`,
+    `バージョン: ${env.version || "(不明)"}`,
     `画面: ${env.screen || "(不明)"}`,
     `ブラウザ: ${env.agent || "(不明)"}`,
   ];
