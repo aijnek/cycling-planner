@@ -1,0 +1,53 @@
+# 構文の確認とテスト。PR と main へのマージで動く。
+# main にマージしたときは、確認が通ったあとにインフラのリポジトリ (非公開) のデプロイを呼び、開発環境に出す。
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# PR は新しい push が来たら前の確認を止める。main は開発環境へのデプロイを呼ぶので止めない
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: 構文と読み込み先の確認
+        run: npm run check
+      - name: テスト
+        run: npm test
+
+  deploy-dev:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'aijnek/cycling-planner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # INFRA_DEPLOY_TOKEN: インフラのリポジトリの Actions に書き込める fine-grained personal access token
+      - name: 開発環境へのデプロイを呼ぶ
+        env:
+          GH_TOKEN: ${{ secrets.INFRA_DEPLOY_TOKEN }}
+          INFRA_REPO: aijnek/cycling-planner-infra
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::秘密情報 INFRA_DEPLOY_TOKEN がないので、開発環境へのデプロイを呼びませんでした"
+            exit 0
+          fi
+          # アプリの main を出す (app_ref は空)。デプロイは順に流れるので、マージが続いても最後は最新の main になる
+          gh api -X POST "repos/$INFRA_REPO/actions/workflows/deploy.yml/dispatches" -f ref=main -f 'inputs[stage]=dev'
+          echo "開発環境へのデプロイを呼びました (${GITHUB_SHA::7} のマージ)" >> "$GITHUB_STEP_SUMMARY"

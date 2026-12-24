@@ -119,6 +119,15 @@ HOST=0.0.0.0 npm start
 - 手元ではログインがない設定なので、AIへの依頼は `.env` のAPIキーで誰でも使えます。同じWi-Fiにつながっている人も使えてしまうので、自宅など信頼できるネットワークでだけ使い、確かめ終わったらサーバーを止めて、`HOST` を付けずに起動し直します。
 - ログインの画面とAWS上の設定は手元では確かめられません。それは開発環境で確かめます（デプロイの流れはインフラのリポジトリのREADME）。
 
+## 確認とテスト
+
+```bash
+npm run check   # JavaScriptの構文（HTMLに直接書いたスクリプトも含む）と、HTMLが読み込むファイルがあるか
+npm test        # FITの書き出しと読み込み、勾配の計算、サーバーを起動してページが返るか
+```
+
+どちらもBRouterやAPIキーなしで動きます。GitHub Actions（`.github/workflows/ci.yml`）がPRとmainへのマージのたびに同じものを実行します。mainへのマージでは、確認が通ったあとにインフラのリポジトリのデプロイを呼び、開発環境（dev.routeprep.app）にmainが出ます。呼ぶには、このリポジトリの秘密情報 `INFRA_DEPLOY_TOKEN` に、インフラのリポジトリの Actions に書き込める（Actions: Read and write）fine-grained personal access token を入れます。
+
 ## 版の番号
 
 公開時はデプロイの際に `version.json`（`{"version": "v0.1.2", "commit": "コミットの短いID", "date": "YYYY-MM-DD", "dirty": false}`）を画面のファイルと一緒に置きます。画面はこれを読み、地図右下の出典の並びに「v0.1.2」のように動いている版を出します。開発環境と本番でどの版が動いているかはこれで見分けます。手元のサーバーにはこのファイルがないので出ません。
@@ -154,6 +163,7 @@ HOST=0.0.0.0 npm start
 | `profile.brf` | BRouterの経路プロファイル。編集後は `docker compose restart` |
 | `compose.yaml`, `brouter/` | BRouterのコンテナと地図データの取得 |
 | `features/` | 峠・林道・補給・休憩地点の一覧（`features.json`）の生成 |
+| `scripts/check.mjs`, `test/` | 構文と読み込み先の確認、テスト（`npm run check`、`npm test`）。公開するファイルには含めない |
 | `site/` | 紹介用のlanding page（静的なHTMLとCSS）。本番では https://routeprep.app/about/ で配り、手元のサーバーでも http://localhost:5173/about/ で開ける。`/kan.css` と利用規約、プライバシーポリシーはアプリの public/ のものを読む。動画（`site/media/` の `intro.mp4` と `fly-loop.mp4`）はリポジトリに入れず、デプロイ用の材料のバケットに置いてデプロイのたびにそこから送る（作り直したときの送り方はインフラのリポジトリのREADMEの「材料を入れ替えるとき」）。手元にないときは `video/README.md` の手順で作る（リポジトリから外す前のコミットに残っているのは古い映像なので使わない） |
 
 地図データと一覧は、同じスクリプトを再実行すると更新分だけ取り直します。
