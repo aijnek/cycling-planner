@@ -1,0 +1,7 @@
+# 検索エンジンとAIのクローラーに、紹介ページ、アプリ、規約を読んでもらう。APIは読む対象にしない
+# AIのクローラー（GPTBot、ClaudeBot、PerplexityBot、Google-Extended など）も拒否しない
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://routeprep.app/sitemap.xml
