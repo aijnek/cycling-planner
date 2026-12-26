@@ -9,10 +9,107 @@
 <meta property="og:description" content="のんびり走りたい人のサイクリングルートプランナー">
 <!-- 本番では https://routeprep.app/about/ で配る。リンクプレビューは相対パスを解決しないことが多いので、og:image と og:url は絶対URLにする -->
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Route Prep">
+<meta property="og:locale" content="ja_JP">
 <meta property="og:url" content="https://routeprep.app/about/">
 <meta property="og:image" content="https://routeprep.app/about/img/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://routeprep.app/about/">
+<!-- 検索エンジンとAIに向けた構造化データ。よくある質問の文は下の「よくある質問」と同じにする（test/seo.test.mjs で確かめる） -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Route Prep",
+  "url": "https://routeprep.app/",
+  "description": "のんびり走りたい人のサイクリングルートプランナー。車の少ない道でルートを引き、AIへの言葉の依頼で直せます。上りの区間と勾配を確かめ、国土地理院の航空写真と地形の上を3Dでたどれます。",
+  "applicationCategory": "SportsApplication",
+  "operatingSystem": "Web",
+  "browserRequirements": "JavaScriptが動くブラウザ",
+  "inLanguage": "ja",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "JPY"
+  },
+  "image": "https://routeprep.app/about/img/og.jpg",
+  "featureList": [
+    "車の少ない道を優先して選ぶ",
+    "AIにルートの調整を頼む",
+    "ルートの起伏を3Dで確かめる",
+    "読み込んだルートの一部だけを変える",
+    "出発地に戻ってくる周回ルートを作る",
+    "ルート沿いの補給地点を出す",
+    "通らない場所を指定する",
+    "GPXとFITで書き出す"
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "どの地域で使えますか",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "現在は日本国内のルートに対応しています。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "作ったルートは書き出せますか",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "GPXかFITのファイルで書き出せます。サイクルコンピューターやスマートフォンのアプリに読み込んで走れます。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "作ったルートはどこに残りますか",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "マイルートに追加したルートと作業中のルートは、お使いのブラウザの中にだけ残ります。サーバーには残さないので、ほかのパソコンやスマートフォンからは見えません。別の端末で続きを作るときは、GPXで書き出したファイルをその端末で読み込みます。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "登山道や歩道を通ることはありますか",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "歩道、登山道、階段は通りません。舗装されていない林道は通ることがあり、その距離を「未舗装」として表示します。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "AIにはどんな頼み方ができますか",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "距離や獲得標高の目安、経由したい峠や道路、坂のきつさ、立ち寄りたい補給地点、外したい経由地、避けたい道やトンネルなどを、ふだんの言葉で伝えられます。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "ログインは必要ですか",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "AIへの依頼にだけGoogleアカウントでのログインが必要です。ルートを引く、書き出す、Ride3Dで見るといったほかの機能は、ログインせずに使えます。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "料金はかかりますか",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "いまは無料で使えます。今後の料金は未定で、決まったらこのページに載せます。"
+      }
+    }
+  ]
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap">

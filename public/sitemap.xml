@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 検索エンジンに知らせるページの一覧。ページを足したり消したりしたら合わせて直す -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://routeprep.app/about/</loc></url>
+  <url><loc>https://routeprep.app/</loc></url>
+  <url><loc>https://routeprep.app/terms.html</loc></url>
+  <url><loc>https://routeprep.app/privacy.html</loc></url>
+  <url><loc>https://routeprep.app/credits.html</loc></url>
+</urlset>
