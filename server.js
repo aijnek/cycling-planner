@@ -51,9 +51,11 @@ function countExport(format) {
     Exports: 1,
   }) + "\n");
 }
-// 紹介ページ (/about/) が開かれた回数を1つ数える。出すのは環境名と回数だけで、IPアドレスやブラウザの種類は入れない
+// 紹介ページ (/about/) が開かれた回数を1つ数える。出すのは環境名と回数だけで、IPアドレスやブラウザの種類は入れない。
+// 数えるのは COUNT_ABOUT_VIEWS がある環境 (本番) だけ
+const COUNT_ABOUT_VIEWS = !!process.env.COUNT_ABOUT_VIEWS;
 function countVisit() {
-  if (!METRICS_STAGE) return;
+  if (!METRICS_STAGE || !COUNT_ABOUT_VIEWS) return;
   process.stdout.write(JSON.stringify({
     _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: "RoutePrep", Dimensions: [["Stage"]], Metrics: [{ Name: "AboutViews", Unit: "Count" }] }] },
     Stage: METRICS_STAGE,

@@ -11,7 +11,7 @@ let out = ""; // サーバーの標準出力 (利用状況の数の行を確か�
 before(async () => {
   server = spawn(process.execPath, ["server.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1", ANTHROPIC_API_KEY: "dummy", BROUTER_URL: "http://127.0.0.1:9", METRICS_STAGE: "test" },
+    env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1", ANTHROPIC_API_KEY: "dummy", BROUTER_URL: "http://127.0.0.1:9", METRICS_STAGE: "test", COUNT_ABOUT_VIEWS: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let log = "";
