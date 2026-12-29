@@ -37,7 +37,7 @@ class Unauthorized extends Error {} // ログインが要る
 
 // AIへの依頼に求めるログインと利用回数 (login.js)。COGNITO_USER_POOL_ID がなければ、ログインなしで使える
 const login = process.env.COGNITO_USER_POOL_ID ? await import("./login.js") : null;
-// 利用状況の数をCloudWatchに送るときの環境名 (dev、prod)。AWSで動くときだけ設定され、手元では何も出さない
+// 利用状況の数をCloudWatchに送るときの環境名。AWSの本番で動くときだけ設定され、開発環境と手元では何も出さない
 const METRICS_STAGE = process.env.METRICS_STAGE;
 // 書き出しの回数を1つ数える。CloudWatchの埋め込みメトリクス形式 (EMF) で標準出力に1行出すと、CloudWatchが数に変える。
 // 出すのは環境名と形式 (gpx、fit) と回数だけで、ルートや利用者の情報は入れない。
@@ -49,6 +49,15 @@ function countExport(format) {
     Stage: METRICS_STAGE,
     Format: format,
     Exports: 1,
+  }) + "\n");
+}
+// 紹介ページ (/about/) が開かれた回数を1つ数える。出すのは環境名と回数だけで、IPアドレスやブラウザの種類は入れない
+function countVisit() {
+  if (!METRICS_STAGE) return;
+  process.stdout.write(JSON.stringify({
+    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: "RoutePrep", Dimensions: [["Stage"]], Metrics: [{ Name: "AboutViews", Unit: "Count" }] }] },
+    Stage: METRICS_STAGE,
+    AboutViews: 1,
   }) + "\n");
 }
 // ログインのトークンを入れるヘッダー。Authorizationは、限定公開の間の合言葉 (Basic認証) にブラウザが使うので使わない
@@ -1450,6 +1459,12 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req, 2_000_000);
       json(200, { cues: await turnCues(normLine(body.coords)) });
       countExport(body.format);
+    } else if (req.method === "POST" && req.url === "/api/visit") {
+      // 紹介ページを開いたときに画面が中身なしで送る。本文は読まずに捨てる
+      req.resume();
+      res.writeHead(204);
+      res.end();
+      countVisit();
     } else if (req.method === "POST" && req.url === "/api/geocode") {
       const { query } = await readJson(req);
       if (typeof query !== "string" || !query.trim() || query.length > 200) throw new BadRequest("検索語が不正です");
