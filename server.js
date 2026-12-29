@@ -51,6 +51,15 @@ function countExport(format) {
     Exports: 1,
   }) + "\n");
 }
+// 紹介ページ (/about/) が開かれた回数を1つ数える。出すのは環境名と回数だけで、IPアドレスやブラウザの種類は入れない
+function countVisit() {
+  if (!METRICS_STAGE) return;
+  process.stdout.write(JSON.stringify({
+    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: "RoutePrep", Dimensions: [["Stage"]], Metrics: [{ Name: "AboutViews", Unit: "Count" }] }] },
+    Stage: METRICS_STAGE,
+    AboutViews: 1,
+  }) + "\n");
+}
 // ログインのトークンを入れるヘッダー。Authorizationは、限定公開の間の合言葉 (Basic認証) にブラウザが使うので使わない
 const TOKEN_HEADER = "x-user-token";
 
@@ -1450,6 +1459,12 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req, 2_000_000);
       json(200, { cues: await turnCues(normLine(body.coords)) });
       countExport(body.format);
+    } else if (req.method === "POST" && req.url === "/api/visit") {
+      // 紹介ページを開いたときに画面が中身なしで送る。本文は読まずに捨てる
+      req.resume();
+      res.writeHead(204);
+      res.end();
+      countVisit();
     } else if (req.method === "POST" && req.url === "/api/geocode") {
       const { query } = await readJson(req);
       if (typeof query !== "string" || !query.trim() || query.length > 200) throw new BadRequest("検索語が不正です");

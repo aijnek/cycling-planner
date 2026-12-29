@@ -333,6 +333,12 @@
 </dialog>
 
 <script>
+  // 紹介ページが開かれた回数を数えるため、中身のない要求を1回だけ送る。再読み込みでは送らない。
+  // 送るのは「開かれた」ことだけで、Cookieなどの目印は使わない
+  if (performance.getEntriesByType("navigation")[0]?.type !== "reload") {
+    fetch("/api/visit", { method: "POST", keepalive: true }).catch(() => {});
+  }
+
   // 主な特徴とそのほかの機能の画像は、押すと画面いっぱいに拡大する。縦長の画面では高さに合わせ、横に動かして見る
   const zoom = document.querySelector(".zoom");
   const zoomImg = zoom.querySelector("img");
